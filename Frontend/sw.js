@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camera-gps-app-v25';
+const CACHE_NAME = 'camera-gps-app-v28';
 
 const APP_SHELL = [
     './',
@@ -15,10 +15,11 @@ const APP_SHELL = [
     './pwa/icons/icon2.svg',
     './pwa/icons/icon-192.png',
     './pwa/icons/icon-512.png',
-    './js/webauthn.js',
+    './js/auth.js',
     './js/attendance.js',
     './vendor/jsQR.js',
-    './vendor/simplewebauthn-browser.umd.min.js'
+    './vendor/simplewebauthn-browser.umd.min.js',
+    './vendor/fingerprintjs.umd.min.js'
 ];
 
 self.addEventListener('install', event => {

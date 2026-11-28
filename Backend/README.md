@@ -68,3 +68,5 @@ node --test Backend/Node.test.js
 For an end-to-end check, scan an active session QR, enable GPS, and confirm the
 UI displays a status ending in `(PostGIS)`. The UI needs browser location
 permission and HTTPS or localhost.
+
+

@@ -16,4 +16,4 @@
 ## วิธีการล้างแคช (กรณีหน้าเว็บไม่ยอมอัปเดต)
 สคริปต์ `sw.js` ใช้ cache-first กับไฟล์หน้าเว็บทั้งหมด รวม library ใน `/vendor/` ส่วน `/api` ไม่ถูกแคช
 
-ทุกครั้งที่แก้ไฟล์ใน `APP_SHELL` ให้เพิ่มเลขเวอร์ชันของ `CACHE_NAME` ในไฟล์ `/sw.js` หน้าเว็บที่เปิดอยู่จะโหลดใหม่เองหนึ่งครั้งเมื่อ Service Worker ตัวใหม่เริ่มทำงาน ไฟล์ library ใน `/vendor/` คัดลอกมาจาก npm: jsqr@1.4.0 (`dist/jsQR.js`) และ @simplewebauthn/browser@14.0.0 (`dist/bundle/index.umd.min.js`)
+ทุกครั้งที่แก้ไฟล์ใน `APP_SHELL` ให้เพิ่มเลขเวอร์ชันของ `CACHE_NAME` ในไฟล์ `/sw.js` หน้าเว็บที่เปิดอยู่จะโหลดใหม่เองหนึ่งครั้งเมื่อ Service Worker ตัวใหม่เริ่มทำงาน ไฟล์ library ใน `/vendor/` คัดลอกมาจาก npm: jsqr@1.4.0 (`dist/jsQR.js`) , @simplewebauthn/browser@14.0.0 (`dist/bundle/index.umd.min.js`) และ @fingerprintjs/fingerprintjs@5.3.0 (`dist/fp.umd.min.js`)

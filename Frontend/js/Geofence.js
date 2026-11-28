@@ -104,8 +104,8 @@ function handleSuccess(position) {
             attendancePending = true;
             showGpsProblem('บันทึกข้อมูลในเครื่องไม่ได้');
         });
-        return;
     }
+    // The GPS badge always shows the area check; the check-in result goes to Trust Score.
     checkGeofence(currentLat, currentLng);
 }
 

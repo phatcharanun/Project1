@@ -1,4 +1,5 @@
-// js/webauthn.js - WebAuthn API for Biometrics (Fingerprint / FaceID)
+// js/auth.js - Login with email OTP; FingerprintJS visitorId tells the server whether this is the usual device.
+// WebAuthn API for Biometrics (Fingerprint / FaceID) on the "ยืนยันตัวตน" button.
 
 const STUDENT_ID_KEY = 'cams_student_id';
 const STUDENT_EMAIL_DOMAIN = 'cdti.ac.th';
@@ -12,12 +13,29 @@ const AUTH_ERROR_MESSAGES = {
     OTP_EXPIRED: 'OTP หมดอายุ กรุณาขอรหัสใหม่',
     OTP_INCORRECT: 'OTP ไม่ถูกต้อง',
     OTP_TOO_MANY_ATTEMPTS: 'กรอก OTP ผิดเกินกำหนด กรุณาขอรหัสใหม่',
-    ENROLLMENT_EXPIRED: 'หมดเวลาลงทะเบียน กรุณาขอ OTP ใหม่',
-    DEVICE_ALREADY_BOUND: 'รหัสนักศึกษานี้ผูกกับอุปกรณ์อื่นแล้ว',
-    DEVICE_NOT_BOUND: 'ยังไม่ได้ผูกอุปกรณ์นี้ กรุณาลงทะเบียนด้วย OTP',
+    INVALID_VISITOR_ID: 'ระบุอุปกรณ์ไม่สำเร็จ กรุณาลองใหม่',
+    LOGIN_REQUIRED: 'กรุณาเข้าสู่ระบบด้วย OTP ก่อน',
+    DEVICE_ALREADY_BOUND: 'รหัสนักศึกษานี้ผูกลายนิ้วมือ/ใบหน้ากับอุปกรณ์อื่นแล้ว',
+    DEVICE_NOT_BOUND: 'ยังไม่ได้ผูกลายนิ้วมือ/ใบหน้ากับอุปกรณ์นี้',
     CHALLENGE_EXPIRED: 'หมดเวลายืนยัน กรุณาลองใหม่',
     WEBAUTHN_VERIFICATION_FAILED: 'เซิร์ฟเวอร์ตรวจสอบลายนิ้วมือ/ใบหน้าไม่ผ่าน'
 };
+
+// Monitoring off: otherwise the library reports usage to m1.openfpcdn.io.
+const fingerprintAgent = window.FingerprintJS
+    ? FingerprintJS.load({ monitoring: false }).catch(() => null)
+    : Promise.resolve(null);
+
+// null when the browser blocks FingerprintJS: the login still works, flagged as an unverified device.
+async function getVisitorId() {
+    try {
+        const agent = await fingerprintAgent;
+        return agent ? (await agent.get()).visitorId : null;
+    } catch (error) {
+        console.warn('[Auth] FingerprintJS failed:', error);
+        return null;
+    }
+}
 
 async function postAuth(path, body) {
     const response = await fetch(`/api/auth${path}`, {
@@ -67,28 +85,28 @@ class BiometricAuth {
         return postAuth('/otp/request', { student_id: studentId });
     }
 
+    // Login: OTP plus this browser's visitorId. No passkey scan.
     async verifyOtp(studentId, code) {
-        const { enrollment_token: enrollmentToken } = await postAuth('/otp/verify', { student_id: studentId, code });
-        return enrollmentToken;
+        const result = await postAuth('/otp/verify', { student_id: studentId, code, visitor_id: await getVisitorId() });
+        localStorage.setItem(STUDENT_ID_KEY, result.student_id);
+        return result;
     }
 
-    // ลงทะเบียน Biometrics: server สร้าง challenge และตรวจ attestation ก่อนผูกอุปกรณ์
-    async registerBiometrics(enrollmentToken) {
+    // ลงทะเบียน Biometrics: ต้องเข้าสู่ระบบด้วย OTP ก่อน server สร้าง challenge และตรวจ attestation ก่อนผูกอุปกรณ์
+    async registerBiometrics() {
         if (!await this.checkSupport()) {
             throw new Error('อุปกรณ์ของคุณไม่รองรับการสแกนนิ้วมือหรือใบหน้า (Platform Authenticator)');
         }
-        const optionsJSON = await postAuth('/webauthn/register/options', { enrollment_token: enrollmentToken });
+        const optionsJSON = await postAuth('/webauthn/register/options', {});
         const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON });
-        const result = await postAuth('/webauthn/register/verify', { enrollment_token: enrollmentToken, response });
-        localStorage.setItem(STUDENT_ID_KEY, result.student_id);
-        return result;
+        return postAuth('/webauthn/register/verify', { response });
     }
 
     // ยืนยันตัวตนด้วย Biometrics: server ตรวจ signature กับ public key ที่ผูกไว้
     async login(studentId) {
         const optionsJSON = await postAuth('/webauthn/login/options', { student_id: studentId });
         const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON });
-        return postAuth('/webauthn/login/verify', { student_id: studentId, response });
+        return postAuth('/webauthn/login/verify', { student_id: studentId, response, visitor_id: await getVisitorId() });
     }
 
     async verifyBiometrics() {
@@ -97,17 +115,16 @@ class BiometricAuth {
         }
         const studentId = this.getStudentId();
         if (!studentId) {
-            const error = new Error(AUTH_ERROR_MESSAGES.DEVICE_NOT_BOUND);
-            error.code = 'DEVICE_NOT_BOUND';
+            const error = new Error(AUTH_ERROR_MESSAGES.LOGIN_REQUIRED);
+            error.code = 'LOGIN_REQUIRED';
             throw error;
         }
         try {
             return await this.login(studentId);
         } catch (error) {
-            if (error.code === 'DEVICE_NOT_BOUND') {
-                localStorage.removeItem(STUDENT_ID_KEY);
-            }
-            throw error;
+            if (error.code !== 'DEVICE_NOT_BOUND') throw error;
+            // No passkey yet: the first scan binds this device to the OTP login.
+            return this.registerBiometrics();
         }
     }
 }
@@ -259,8 +276,6 @@ async function handleFaceScan() {
 }
 
 let loginStudentId = null;
-// Kept after a cancelled scan so "Continue" can retry without a new OTP (server token lives 10 min).
-let pendingEnrollmentToken = null;
 
 function setLoginStatus(message) {
     document.getElementById('login-status').textContent = message;
@@ -276,7 +291,6 @@ function showLoginEmailStep() {
     document.getElementById('login-otp-step').hidden = true;
     document.getElementById('login-email-step').hidden = false;
     document.getElementById('login-otp').value = '';
-    pendingEnrollmentToken = null;
     setLoginStatus('');
 }
 
@@ -291,7 +305,6 @@ async function handleLoginEmail(event) {
         setLoginStatus('กำลังส่ง OTP...');
         const { email } = await biometricAuth.requestOtp(studentId);
         loginStudentId = studentId;
-        pendingEnrollmentToken = null;
         document.getElementById('login-otp-email').textContent = email;
         document.getElementById('login-email-step').hidden = true;
         document.getElementById('login-otp-step').hidden = false;
@@ -306,32 +319,11 @@ async function handleLoginOtp(event) {
     event.preventDefault();
     const code = document.getElementById('login-otp').value.trim();
     try {
-        if (!pendingEnrollmentToken) {
-            setLoginStatus('กำลังตรวจสอบ OTP...');
-            pendingEnrollmentToken = await biometricAuth.verifyOtp(loginStudentId, code);
-        }
-        const enrollmentToken = pendingEnrollmentToken;
-        setLoginStatus('สแกนลายนิ้วมือ/ใบหน้าเพื่อผูกอุปกรณ์นี้');
-        try {
-            await biometricAuth.registerBiometrics(enrollmentToken);
-        } catch (err) {
-            if (err.code !== 'DEVICE_ALREADY_BOUND') throw err;
-            // Already bound: works only if the bound credential lives on this device (e.g. after logout).
-            setLoginStatus('บัญชีนี้ผูกอุปกรณ์แล้ว สแกนเพื่อยืนยันว่าเป็นเครื่องเดิม');
-            try {
-                await biometricAuth.login(loginStudentId);
-            } catch (loginErr) {
-                if (loginErr.name !== 'NotAllowedError') throw loginErr;
-                throw new Error('บัญชีนี้ผูกกับอุปกรณ์อื่นแล้ว ใช้ได้ 1 คน 1 เครื่อง');
-            }
-            localStorage.setItem(STUDENT_ID_KEY, loginStudentId);
-        }
+        setLoginStatus('กำลังตรวจสอบ OTP...');
+        await biometricAuth.verifyOtp(loginStudentId, code);
         enterApp();
     } catch (err) {
-        if (err.code === 'ENROLLMENT_EXPIRED') pendingEnrollmentToken = null;
-        setLoginStatus(err.name === 'NotAllowedError' && pendingEnrollmentToken
-            ? 'การสแกนถูกยกเลิกหรือหมดเวลา กด Continue เพื่อสแกนอีกครั้ง'
-            : err.message);
+        setLoginStatus(err.message);
     }
 }
 
@@ -365,7 +357,11 @@ async function handleBiometricVerify() {
         alert('สแกนลายนิ้วมือผ่านเรียบร้อย! เข้าสู่ระบบสำเร็จ');
     } catch (err) {
         if (statusText) statusText.textContent = 'ยืนยันตัวตนไม่สำเร็จ';
-        if (err.code === 'DEVICE_NOT_BOUND') {
+        // The OTP login expired: log in again. Queued scans stay and are sent after.
+        if (err.code === 'LOGIN_REQUIRED') {
+            const studentId = biometricAuth.getStudentId();
+            showLoginEmailStep();
+            document.getElementById('login-email').value = studentId ? `${studentId}@${STUDENT_EMAIL_DOMAIN}` : '';
             document.body.classList.add('logged-out');
             return;
         }

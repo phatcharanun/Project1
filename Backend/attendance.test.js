@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
 const { createApp } = require('./Node');
 const { createAuthConfig, hashToken } = require('./auth');
@@ -12,9 +13,21 @@ const scan = {
     longitude: 100.5142,
     elapsed_ms: 1000
 };
+// Stands in for the key the phone keeps in IndexedDB; the server only has the public half.
+const deviceKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const publicKey = deviceKey.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
+const otherKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+
+// Signs like Frontend/js/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
+function sign(body, key = deviceKey.privateKey) {
+    const message = ['cams-scan-v1', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
+        body.scanned_at].join('|');
+    return crypto.sign('sha256', Buffer.from(message), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+}
+
 const openSession = {
     course_id: 'CS101', existing_status: null, scanned_at: new Date(),
-    active: true, scanned_in_time: true, sync_open: true, inside: true
+    active: true, scanned_in_time: true, sync_open: true, inside: true, signing_key: publicKey
 };
 const servers = [];
 
@@ -22,13 +35,20 @@ afterEach(async () => {
     await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))));
 });
 
-async function submit({ session = openSession, body = {}, cookie = `cams_session=${token}`, deviceActive = true,
-    conflict = null, path = '/api/attendance' } = {}) {
-    const store = new Map([[`session:${hashToken(token)}`, JSON.stringify({ studentId, credentialId: 'abc' })]]);
+// The scan the phone sends: signed by signWith (null: unsigned), then changed by `after` (tampering).
+function signed(body, signWith, after) {
+    const full = { ...scan, scan_id: crypto.randomUUID(), scanned_at: Date.now(), ...body };
+    if (signWith) full.signature = sign(full, signWith);
+    return { ...full, ...after };
+}
+
+async function submit({ session = openSession, body = {}, cookie = `cams_session=${token}`,
+    login = { studentId, deviceVerified: true, isSharedDevice: false },
+    conflict = null, path = '/api/attendance', signWith = deviceKey.privateKey, after = {} } = {}) {
+    const store = new Map([[`session:${hashToken(token)}`, JSON.stringify(login)]]);
     const inserts = [];
     const pool = {
         query: async (sql, params) => {
-            if (sql.includes('FROM user_device')) return { rowCount: deviceActive ? 1 : 0, rows: [] };
             if (sql.includes('INSERT INTO attendance_log')) {
                 inserts.push(params);
                 return { rowCount: conflict ? 0 : 1, rows: [] };
@@ -44,7 +64,7 @@ async function submit({ session = openSession, body = {}, cookie = `cams_session
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie },
-        body: JSON.stringify({ ...scan, ...body })
+        body: JSON.stringify(signed(body, signWith, after))
     });
     return { status: response.status, body: await response.json(), inserts, store };
 }
@@ -101,10 +121,35 @@ test('resending returns the logged result, even after the sync window', async ()
     assert.equal((await submit({ conflict: 'FLAGGED' })).body.status, 'FLAGGED');
 });
 
-test('needs a login for the same student on a device that is still bound', async () => {
+test('copies the login device flags into the attendance log', async () => {
+    const res = await submit({ login: { studentId, deviceVerified: false, isSharedDevice: true } });
+    assert.deepEqual(res.inserts[0].slice(7, 9), [false, true]);
+});
+
+test('a check-in passes only with a valid signature by the registered device key', async () => {
+    const passed = await submit();
+    assert.equal(passed.body.status, 'PASSED');
+    assert.equal(passed.inserts[0][9], true);
+    const flagged = [
+        { signWith: null },
+        { signWith: otherKey.privateKey },
+        { after: { latitude: 13.7 } },
+        { after: { scanned_at: Date.now() - 3_600_000 } },
+        { after: { signature: 'not-a-signature' } },
+        { session: { ...openSession, signing_key: null } }
+    ];
+    for (const options of flagged) {
+        const res = await submit(options);
+        assert.equal(res.body.status, 'FLAGGED', JSON.stringify(options));
+        assert.equal(res.inserts[0][9], false);
+    }
+});
+
+test('needs an OTP login for the same student', async () => {
     assert.equal((await submit({ cookie: '' })).body.error, 'LOGIN_REQUIRED');
     assert.equal((await submit({ cookie: 'cams_session=wrong' })).body.error, 'LOGIN_REQUIRED');
-    assert.equal((await submit({ deviceActive: false })).body.error, 'LOGIN_REQUIRED');
+    // A session from the old passkey login has no device flags.
+    assert.equal((await submit({ login: { studentId, credentialId: 'abc' } })).body.error, 'LOGIN_REQUIRED');
     assert.equal((await submit({ body: { student_id: '6610301999' } })).body.error, 'STUDENT_MISMATCH');
 });
 

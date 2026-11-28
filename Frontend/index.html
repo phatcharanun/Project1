@@ -128,7 +128,7 @@
                 <button class="profile-back" type="button" onclick="closeAppPage()">Back</button>
             </section>
 
-            <p class="risk-score">Trust Score : <span>รอข้อมูล</span></p>
+            <p class="risk-score" aria-live="polite">Trust Score : <span id="trust-score">รอข้อมูล</span></p>
         </main>
 
         <nav class="bottom-nav" aria-label="เมนูหลัก">
@@ -153,7 +153,8 @@
     <script src="js/camera.js"></script>
     <script src="js/Geofence.js"></script>
     <script src="vendor/simplewebauthn-browser.umd.min.js"></script>
-    <script src="js/webauthn.js"></script>
+    <script src="vendor/fingerprintjs.umd.min.js"></script>
+    <script src="js/auth.js"></script>
     <script src="js/attendance.js"></script>
 
     <!-- ลงทะเบียน Service Worker สำหรับ PWA -->
