@@ -588,6 +588,14 @@ button {
 	color: var(--muted);
 }
 
+.risk-score span[data-status="PASSED"] {
+	color: #15803d;
+}
+
+.risk-score span[data-status="FAILED"] {
+	color: #b91c1c;
+}
+
 .bottom-nav {
 	position: absolute;
 	right: 0;

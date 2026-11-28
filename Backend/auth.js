@@ -9,14 +9,15 @@ const {
 
 const studentIdPattern = /^\d{10}$/;
 const otpPattern = /^\d{6}$/;
+// FingerprintJS visitorId: 32 hex characters.
+const visitorIdPattern = /^[0-9a-f]{32}$/;
 
 const OTP_TTL_SECONDS = 300;
 const OTP_MAX_TRIES = 5;
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
 const OTP_MAX_PER_IP_PER_HOUR = 20;
-const ENROLL_TTL_SECONDS = 600;
 const CHALLENGE_TTL_SECONDS = 300;
-// Long enough to sync scans queued while offline without a new biometric scan.
+// Long enough to sync scans queued while offline without a new OTP or biometric scan.
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_COOKIE = 'cams_session';
 
@@ -34,6 +35,23 @@ function createAuthConfig(env) {
     };
 }
 
+// null is allowed: a browser that blocks FingerprintJS still logs in, as an unverified device.
+function isVisitorId(value) {
+    return value === null || (typeof value === 'string' && visitorIdPattern.test(value));
+}
+
+// The device signing key: an ECDSA P-256 public key in base64url SPKI, as WebCrypto exports it.
+// Returns a KeyObject, or null for anything else.
+function loadSigningKey(value) {
+    if (typeof value !== 'string' || value.length > 200) return null;
+    try {
+        const key = crypto.createPublicKey({ key: Buffer.from(value, 'base64url'), format: 'der', type: 'spki' });
+        return key.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? key : null;
+    } catch {
+        return null;
+    }
+}
+
 function hashOtp(pepper, studentId, code) {
     return crypto.createHmac('sha256', pepper).update(`${studentId}:${code}`).digest();
 }
@@ -48,18 +66,14 @@ function sessionKey(req) {
     return cookie ? `session:${hashToken(cookie.slice(prefix.length))}` : null;
 }
 
-// Returns { studentId, credentialId }, or null when there is no login or its device was revoked.
-async function readSession({ pool, redis }, req) {
+// Returns { studentId, deviceVerified, isSharedDevice }, or null when there is no login.
+async function readSession(redis, req) {
     const key = sessionKey(req);
     const stored = key && await redis.get(key);
     if (!stored) return null;
     const session = JSON.parse(stored);
-    const device = await pool.query(
-        `SELECT 1 FROM user_device
-         WHERE external_user_id = $1 AND credential_id = $2 AND revoked_at IS NULL`,
-        [session.studentId, session.credentialId]
-    );
-    return device.rowCount ? session : null;
+    // Sessions from the old passkey login carry no device flags: log in again.
+    return typeof session.deviceVerified === 'boolean' ? session : null;
 }
 
 function createAuthRouter({ pool, redis, sendMail, config }) {
@@ -67,10 +81,9 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
 
     const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: config.secureCookies, path: '/api' };
 
-    async function startSession(res, studentId, credentialId) {
+    async function startSession(res, session) {
         const token = crypto.randomBytes(32).toString('base64url');
-        await redis.set(`session:${hashToken(token)}`, JSON.stringify({ studentId, credentialId }),
-            'EX', SESSION_TTL_SECONDS);
+        await redis.set(`session:${hashToken(token)}`, JSON.stringify(session), 'EX', SESSION_TTL_SECONDS);
         res.cookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: SESSION_TTL_SECONDS * 1000 });
     }
 
@@ -82,6 +95,32 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
             [studentId]
         );
         return result.rows[0] || null;
+    }
+
+    // Soft binding: never blocks a login, only flags it for the Risk Engine.
+    // The first visitorId seen for a student becomes the primary device; it is also filled in
+    // for students bound by the old passkey login, whose rows have no fingerprint yet.
+    async function checkDevice(studentId, visitorId, ip) {
+        if (!visitorId) return { deviceVerified: false, isSharedDevice: false };
+        const primary = await pool.query(
+            `INSERT INTO user_device (external_user_id, device_fingerprint, last_ip)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (external_user_id) WHERE revoked_at IS NULL DO UPDATE
+                SET device_fingerprint = COALESCE(user_device.device_fingerprint, EXCLUDED.device_fingerprint),
+                    last_ip = EXCLUDED.last_ip
+             RETURNING device_fingerprint`,
+            [studentId, visitorId, ip]
+        );
+        const shared = await pool.query(
+            `SELECT 1 FROM user_device
+             WHERE device_fingerprint = $1 AND external_user_id <> $2 AND revoked_at IS NULL
+             LIMIT 1`,
+            [visitorId, studentId]
+        );
+        return {
+            deviceVerified: primary.rows[0]?.device_fingerprint === visitorId,
+            isSharedDevice: shared.rowCount > 0
+        };
     }
 
     router.post('/otp/request', async (req, res, next) => {
@@ -128,12 +167,15 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
     });
 
     router.post('/otp/verify', async (req, res, next) => {
-        const { student_id: studentId, code } = req.body || {};
+        const { student_id: studentId, code, visitor_id: visitorId = null } = req.body || {};
         if (typeof studentId !== 'string' || !studentIdPattern.test(studentId)) {
             return res.status(400).json({ error: 'INVALID_STUDENT_ID' });
         }
         if (typeof code !== 'string' || !otpPattern.test(code)) {
             return res.status(400).json({ error: 'INVALID_OTP_FORMAT' });
+        }
+        if (!isVisitorId(visitorId)) {
+            return res.status(400).json({ error: 'INVALID_VISITOR_ID' });
         }
         try {
             const otpKey = `otp:${studentId}`;
@@ -155,32 +197,34 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
             }
 
             await redis.del(otpKey, triesKey);
-            const enrollmentToken = crypto.randomBytes(32).toString('base64url');
-            await redis.set(`enroll:${enrollmentToken}`, studentId, 'EX', ENROLL_TTL_SECONDS);
-            return res.json({ enrollment_token: enrollmentToken, expires_in: ENROLL_TTL_SECONDS });
+            const device = await checkDevice(studentId, visitorId, req.ip);
+            await startSession(res, { studentId, ...device });
+            return res.json({
+                student_id: studentId,
+                device_verified: device.deviceVerified,
+                is_shared_device: device.isSharedDevice
+            });
         } catch (error) {
             return next(error);
         }
     });
 
+    // Biometrics: after an OTP login the student binds one passkey with the "ยืนยันตัวตน" button,
+    // then scans it there. A scan also logs in again without OTP, e.g. after the session expired.
     router.post('/webauthn/register/options', async (req, res, next) => {
-        const token = req.body?.enrollment_token;
-        if (typeof token !== 'string' || token.length > 100) {
-            return res.status(400).json({ error: 'INVALID_ENROLLMENT_TOKEN' });
-        }
         try {
-            const studentId = await redis.get(`enroll:${token}`);
-            if (!studentId) {
-                return res.status(401).json({ error: 'ENROLLMENT_EXPIRED' });
+            const login = await readSession(redis, req);
+            if (!login) {
+                return res.status(401).json({ error: 'LOGIN_REQUIRED' });
             }
-            if (await getActiveDevice(studentId)) {
+            if ((await getActiveDevice(login.studentId))?.credential_id) {
                 return res.status(409).json({ error: 'DEVICE_ALREADY_BOUND' });
             }
             const options = await generateRegistrationOptions({
                 rpName: config.rpName,
                 rpID: config.rpID,
-                userName: studentId,
-                userDisplayName: `Student: ${studentId}`,
+                userName: login.studentId,
+                userDisplayName: `Student: ${login.studentId}`,
                 attestationType: 'none',
                 authenticatorSelection: {
                     authenticatorAttachment: 'platform',
@@ -188,7 +232,7 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                     userVerification: 'required'
                 }
             });
-            await redis.set(`reg:${token}`, options.challenge, 'EX', CHALLENGE_TTL_SECONDS);
+            await redis.set(`reg:${login.studentId}`, options.challenge, 'EX', CHALLENGE_TTL_SECONDS);
             return res.json(options);
         } catch (error) {
             return next(error);
@@ -196,15 +240,18 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
     });
 
     router.post('/webauthn/register/verify', async (req, res, next) => {
-        const { enrollment_token: token, response } = req.body || {};
-        if (typeof token !== 'string' || token.length > 100 || !response || typeof response !== 'object') {
+        const response = req.body?.response;
+        if (!response || typeof response !== 'object') {
             return res.status(400).json({ error: 'INVALID_REQUEST' });
         }
         try {
-            const expectedChallenge = await redis.getdel(`reg:${token}`);
-            const studentId = await redis.get(`enroll:${token}`);
-            if (!expectedChallenge || !studentId) {
-                return res.status(401).json({ error: 'ENROLLMENT_EXPIRED' });
+            const login = await readSession(redis, req);
+            if (!login) {
+                return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            }
+            const expectedChallenge = await redis.getdel(`reg:${login.studentId}`);
+            if (!expectedChallenge) {
+                return res.status(401).json({ error: 'CHALLENGE_EXPIRED' });
             }
 
             let verification;
@@ -223,14 +270,21 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(400).json({ error: 'WEBAUTHN_VERIFICATION_FAILED' });
             }
 
+            // Adds the passkey to the student's device row, next to its visitorId; never replaces a passkey.
             const { credential } = verification.registrationInfo;
+            let saved;
             try {
-                await pool.query(
+                saved = await pool.query(
                     `INSERT INTO user_device
                         (external_user_id, credential_id, public_key, sign_count, transports, last_ip)
-                     VALUES ($1, $2, $3, $4, $5, $6)`,
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (external_user_id) WHERE revoked_at IS NULL DO UPDATE
+                        SET credential_id = EXCLUDED.credential_id, public_key = EXCLUDED.public_key,
+                            sign_count = EXCLUDED.sign_count, transports = EXCLUDED.transports,
+                            last_ip = EXCLUDED.last_ip
+                        WHERE user_device.credential_id IS NULL`,
                     [
-                        studentId,
+                        login.studentId,
                         credential.id,
                         Buffer.from(credential.publicKey).toString('base64url'),
                         credential.counter,
@@ -244,9 +298,10 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 }
                 throw error;
             }
-            await redis.del(`enroll:${token}`);
-            await startSession(res, studentId, credential.id);
-            return res.status(201).json({ verified: true, student_id: studentId });
+            if (saved.rowCount === 0) {
+                return res.status(409).json({ error: 'DEVICE_ALREADY_BOUND' });
+            }
+            return res.status(201).json({ verified: true, student_id: login.studentId });
         } catch (error) {
             return next(error);
         }
@@ -259,7 +314,7 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
         }
         try {
             const device = await getActiveDevice(studentId);
-            if (!device) {
+            if (!device?.credential_id) {
                 return res.status(404).json({ error: 'DEVICE_NOT_BOUND' });
             }
             const options = await generateAuthenticationOptions({
@@ -275,9 +330,9 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
     });
 
     router.post('/webauthn/login/verify', async (req, res, next) => {
-        const { student_id: studentId, response } = req.body || {};
+        const { student_id: studentId, response, visitor_id: visitorId = null } = req.body || {};
         if (typeof studentId !== 'string' || !studentIdPattern.test(studentId)
-            || !response || typeof response !== 'object') {
+            || !response || typeof response !== 'object' || !isVisitorId(visitorId)) {
             return res.status(400).json({ error: 'INVALID_REQUEST' });
         }
         try {
@@ -286,7 +341,7 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(401).json({ error: 'CHALLENGE_EXPIRED' });
             }
             const device = await getActiveDevice(studentId);
-            if (!device || device.credential_id !== response.id) {
+            if (!device?.credential_id || device.credential_id !== response.id) {
                 return res.status(401).json({ error: 'DEVICE_NOT_BOUND' });
             }
 
@@ -317,9 +372,47 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                  WHERE credential_id = $3 AND revoked_at IS NULL`,
                 [verification.authenticationInfo.newCounter, req.ip, device.credential_id]
             );
-            // Phase 3 issues access/refresh tokens here.
-            await startSession(res, studentId, device.credential_id);
+            // Device flags come from FingerprintJS, the same as for an OTP login.
+            const deviceFlags = await checkDevice(studentId, visitorId, req.ip);
+            await startSession(res, { studentId, ...deviceFlags });
             return res.json({ verified: true, student_id: studentId });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Key Storage: the first key a student registers is kept until an admin revokes the device, and a key
+    // serves one student. A key from another browser, after site data was cleared, or one another student
+    // registered, is refused, so check-ins signed by it are FLAGGED.
+    router.post('/device-key', async (req, res, next) => {
+        const publicKey = req.body?.public_key;
+        if (!loadSigningKey(publicKey)) {
+            return res.status(400).json({ error: 'INVALID_PUBLIC_KEY' });
+        }
+        try {
+            const login = await readSession(redis, req);
+            if (!login) {
+                return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            }
+            let saved;
+            try {
+                saved = await pool.query(
+                    `INSERT INTO user_device (external_user_id, signing_key, last_ip)
+                     VALUES ($1, $2, $3)
+                     ON CONFLICT (external_user_id) WHERE revoked_at IS NULL DO UPDATE
+                        SET signing_key = COALESCE(user_device.signing_key, EXCLUDED.signing_key)
+                     RETURNING signing_key`,
+                    [login.studentId, publicKey, req.ip]
+                );
+            } catch (error) {
+                // one_student_per_signing_key: this browser's key already belongs to another student.
+                if (error.code === '23505') return res.status(409).json({ error: 'DEVICE_KEY_IN_USE' });
+                throw error;
+            }
+            if (saved.rows[0].signing_key !== publicKey) {
+                return res.status(409).json({ error: 'DEVICE_KEY_MISMATCH' });
+            }
+            return res.json({ registered: true });
         } catch (error) {
             return next(error);
         }
@@ -339,4 +432,4 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
     return router;
 }
 
-module.exports = { createAuthRouter, createAuthConfig, hashOtp, hashToken, readSession };
+module.exports = { createAuthRouter, createAuthConfig, hashOtp, hashToken, readSession, loadSigningKey };

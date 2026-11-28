@@ -1,4 +1,5 @@
 // js/attendance.js - Offline-first attendance: every scan is saved in IndexedDB first, then sent to the server.
+// Key Storage: the same database keeps this device's ECDSA P-256 private key (non-extractable), which signs each scan.
 
 const ATTENDANCE_RETRY_MS = 60_000;
 const ATTENDANCE_TIMEOUT_MS = 15_000;
@@ -15,7 +16,7 @@ const ATTENDANCE_LABELS = {
 const ATTENDANCE_REJECTIONS = {
     SESSION_NOT_FOUND: 'ไม่พบรอบเช็คชื่อนี้',
     SESSION_NOT_ACTIVE: 'อยู่นอกเวลาเช็คชื่อหรือเกินเวลาส่งข้อมูล',
-    OUTSIDE_GEOFENCE: 'อยู่นอกเขตพื้นที่',
+    OUTSIDE_GEOFENCE: 'อยู่นอกเขตพื้นที่', // No longer sent; labels scans refused before this changed.
     INVALID_SESSION_ID: 'ข้อมูล QR ไม่ถูกต้อง',
     INVALID_LATITUDE: 'ตำแหน่งไม่ถูกต้อง',
     INVALID_LONGITUDE: 'ตำแหน่งไม่ถูกต้อง',
@@ -28,8 +29,12 @@ let attendanceProblem = null; // null | 'LOGIN' | 'SERVER'
 
 function openAttendanceDb() {
     attendanceDb ??= new Promise((resolve, reject) => {
-        const request = indexedDB.open('cams-attendance', 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('scans', { keyPath: 'id' });
+        const request = indexedDB.open('cams-attendance', 2);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('scans')) db.createObjectStore('scans', { keyPath: 'id' });
+            if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys', { keyPath: 'id' });
+        };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => {
             attendanceDb = null;
@@ -40,14 +45,63 @@ function openAttendanceDb() {
 }
 
 // Resolves on transaction complete, so a saved scan is really stored.
-async function withScans(mode, run) {
+async function withStore(name, mode, run) {
     const db = await openAttendanceDb();
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction('scans', mode);
-        const request = run(transaction.objectStore('scans'));
+        const transaction = db.transaction(name, mode);
+        const request = run(transaction.objectStore(name));
         transaction.oncomplete = () => resolve(request.result);
         transaction.onabort = () => reject(transaction.error);
     });
+}
+
+const withScans = (mode, run) => withStore('scans', mode, run);
+
+const toBase64Url = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// One key per browser. The private key is created non-extractable: scripts can sign with it but never read it,
+// so it cannot be copied to another phone. Clearing site data deletes it, and the server then flags new scans.
+async function getDeviceKey() {
+    const saved = await withStore('keys', 'readonly', store => store.get('device'));
+    if (saved) return saved;
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const key = {
+        id: 'device',
+        privateKey: pair.privateKey,
+        publicKey: toBase64Url(await crypto.subtle.exportKey('spki', pair.publicKey)),
+        registeredFor: []
+    };
+    await withStore('keys', 'readwrite', store => store.put(key));
+    return key;
+}
+
+// The exact text the server checks (Backend/attendance.js scanMessage): change both together.
+function scanMessage(scan) {
+    return ['cams-scan-v1', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt]
+        .join('|');
+}
+
+async function signScan(scan) {
+    const { privateKey } = await getDeviceKey();
+    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey,
+        new TextEncoder().encode(scanMessage(scan)));
+    scan.signature = toBase64Url(signature);
+}
+
+// Sends this browser's public key once per student. A refused key (another student's, or not the first one
+// this student registered) is retried on later syncs, so it starts working after an admin revokes the old device.
+async function registerDeviceKey(studentId) {
+    const key = await getDeviceKey();
+    if (key.registeredFor.includes(studentId)) return;
+    try {
+        await postAuth('/device-key', { public_key: key.publicKey });
+    } catch (error) {
+        console.warn('[Attendance] Device key not registered:', error.code || error.message);
+        return;
+    }
+    key.registeredFor.push(studentId);
+    await withStore('keys', 'readwrite', store => store.put(key));
 }
 
 async function getStudentScans() {
@@ -82,6 +136,8 @@ async function recordAttendance(sessionId, latitude, longitude) {
         courseId: null,
         error: null
     };
+    // Signed right away, so a scan saved offline already carries its signature.
+    await signScan(scan).catch(error => console.warn('[Attendance] Scan not signed:', error));
     await withScans('readwrite', store => store.put(scan));
     navigator.storage?.persist?.().catch(() => {}); // Ask the browser not to evict unsent scans.
     setAttendanceStatus('บันทึกในเครื่องแล้ว กำลังส่ง...');
@@ -92,7 +148,6 @@ async function recordAttendance(sessionId, latitude, longitude) {
         ? 'บันทึกในเครื่องแล้ว จะส่งเมื่อเชื่อมต่อได้'
         : describeScan(saved);
     setAttendanceStatus(message);
-    setGeofenceStatus(message, saved.status === 'PASSED' ? 'green' : saved.status === 'FAILED' ? 'red' : '#555', false);
 }
 
 // Runs are chained, so a scan added during a run is picked up by the next one and never sent twice at once.
@@ -112,7 +167,11 @@ async function sendPendingScans() {
         return;
     }
 
+    await registerDeviceKey(biometricAuth.getStudentId());
+
     for (const scan of await getPendingScans()) {
+        // Scans queued before Key Storage existed are signed when they are sent.
+        if (!scan.signature) await signScan(scan).catch(() => {});
         let response;
         let result;
         try {
@@ -124,7 +183,10 @@ async function sendPendingScans() {
                     session_id: scan.sessionId,
                     latitude: scan.latitude,
                     longitude: scan.longitude,
-                    elapsed_ms: Math.max(0, Date.now() - scan.scannedAt)
+                    elapsed_ms: Math.max(0, Date.now() - scan.scannedAt),
+                    scan_id: scan.id,
+                    scanned_at: scan.scannedAt,
+                    signature: scan.signature
                 }),
                 signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS)
             });
@@ -140,9 +202,13 @@ async function sendPendingScans() {
         } else if (ATTENDANCE_REJECTIONS[result.error]) {
             scan.status = 'FAILED';
             scan.error = result.error;
-        } else {
-            attendanceProblem = ['LOGIN_REQUIRED', 'STUDENT_MISMATCH'].includes(result.error) ? 'LOGIN' : 'SERVER';
+        } else if (['LOGIN_REQUIRED', 'STUDENT_MISMATCH'].includes(result.error)) {
+            attendanceProblem = 'LOGIN';
             return;
+        } else {
+            // This scan stays queued for the next retry, but must not hold back the scans after it.
+            attendanceProblem = 'SERVER';
+            continue;
         }
         await withScans('readwrite', store => store.put(scan));
     }
@@ -175,6 +241,12 @@ async function renderAttendance() {
     const banner = document.getElementById('network-status');
     banner.textContent = message;
     banner.hidden = !message;
+
+    // Trust Score shows this student's latest check-in result; the GPS badge only shows the location.
+    const latest = scans.at(-1);
+    const trustScore = document.getElementById('trust-score');
+    trustScore.textContent = latest ? describeScan(latest) : 'รอข้อมูล';
+    trustScore.dataset.status = latest?.status ?? '';
 
     document.getElementById('attendance-empty').hidden = scans.length > 0;
     document.getElementById('attendance-history').replaceChildren(...scans.reverse().map(scan => {

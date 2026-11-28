@@ -1,5 +1,6 @@
+const crypto = require('node:crypto');
 const express = require('express');
-const { readSession } = require('./auth');
+const { readSession, loadSigningKey } = require('./auth');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -9,12 +10,29 @@ const SYNC_WINDOW_HOURS = 24;
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
+// The exact text the device signs (Frontend/js/attendance.js scanMessage): change both together.
+function scanMessage(body) {
+    return ['cams-scan-v1', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
+        body.scanned_at].join('|');
+}
+
+// True only for a P1363 (r||s) ECDSA P-256 SHA-256 signature, as WebCrypto makes, by the stored key.
+function verifyScan(signingKey, body) {
+    const key = loadSigningKey(signingKey);
+    if (!key || typeof body.signature !== 'string' || typeof body.scan_id !== 'string'
+        || !Number.isSafeInteger(body.scanned_at)) {
+        return false;
+    }
+    return crypto.verify('sha256', Buffer.from(scanMessage(body)), { key, dsaEncoding: 'ieee-p1363' },
+        Buffer.from(body.signature, 'base64url'));
+}
+
 function createAttendanceRouter({ pool, redis }) {
     const router = express.Router();
 
     // elapsed_ms is the age of the scan on the student's own clock, so a wrong device clock does not matter.
-    // A student can fake it, so only a fresh scan in a session that is open right now becomes PASSED;
-    // anything older is FLAGGED for review.
+    // A student can fake it, so only a fresh scan inside the area of a session that is open right now
+    // becomes PASSED; a late or outside scan is FLAGGED for review, not refused.
     router.post('/', async (req, res, next) => {
         const {
             student_id: studentId, session_id: sessionId, latitude, longitude, elapsed_ms: elapsedMs
@@ -33,7 +51,7 @@ function createAttendanceRouter({ pool, redis }) {
         }
 
         try {
-            const login = await readSession({ pool, redis }, req);
+            const login = await readSession(redis, req);
             if (!login) {
                 return res.status(401).json({ error: 'LOGIN_REQUIRED' });
             }
@@ -52,8 +70,8 @@ function createAttendanceRouter({ pool, redis }) {
                     s.valid_time_range @> scan.scanned_at AS scanned_in_time,
                     COALESCE(upper(s.valid_time_range) + $6::int * INTERVAL '1 hour' >= NOW(), TRUE) AS sync_open,
                     point_in_geofence(scan.point, s.geofence_polygon) AS inside,
-                    ST_Distance(scan.point::geography, ST_Boundary(s.geofence_polygon)::geography)
-                        AS distance_meters
+                    (SELECT signing_key FROM user_device
+                     WHERE external_user_id = $5 AND revoked_at IS NULL) AS signing_key
                 FROM attendance_session s
                 CROSS JOIN scan
                 LEFT JOIN attendance_log l ON l.session_id = s.session_id AND l.external_user_id = $5
@@ -64,29 +82,37 @@ function createAttendanceRouter({ pool, redis }) {
             if (!session) {
                 return res.status(404).json({ error: 'SESSION_NOT_FOUND' });
             }
+            // Unsigned, or signed by a key that is not this student's registered device key: FLAGGED.
+            const signatureVerified = verifyScan(session.signing_key, req.body);
+            const status = session.active && session.scanned_in_time && session.inside && signatureVerified
+                && elapsedMs <= LIVE_MAX_ELAPSED_MS ? 'PASSED' : 'FLAGGED';
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
-            if (session.existing_status) {
+            // A student flagged outside may still walk in and scan again to pass.
+            const canUpgrade = session.existing_status === 'FLAGGED' && status === 'PASSED';
+            if (session.existing_status && !canUpgrade) {
                 return res.json({ status: session.existing_status, course_id: session.course_id, duplicate: true });
             }
             if (!session.scanned_in_time || !session.sync_open) {
                 return res.status(410).json({ error: 'SESSION_NOT_ACTIVE' });
             }
-            if (!session.inside) {
-                return res.status(422).json({
-                    error: 'OUTSIDE_GEOFENCE', distance_meters: session.distance_meters
-                });
-            }
 
-            const status = session.active && elapsedMs <= LIVE_MAX_ELAPSED_MS ? 'PASSED' : 'FLAGGED';
             // shortcut: fixed risk scores, replace when the Trust Score model exists.
             const riskScore = status === 'PASSED' ? 0 : 0.5;
             const inserted = await pool.query(
                 `INSERT INTO attendance_log
-                    (session_id, external_user_id, provider_used, risk_score, location_point, status, scanned_at)
-                 VALUES ($1, $2, 'WEBAUTHN', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7)
-                 ON CONFLICT (session_id, external_user_id) DO NOTHING
+                    (session_id, external_user_id, provider_used, risk_score, location_point, status, scanned_at,
+                     device_verified, is_shared_device, signature_verified)
+                 VALUES ($1, $2, 'EMAIL_OTP', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9, $10)
+                 ON CONFLICT (session_id, external_user_id) DO UPDATE
+                    SET risk_score = EXCLUDED.risk_score, location_point = EXCLUDED.location_point,
+                        status = EXCLUDED.status, scanned_at = EXCLUDED.scanned_at, created_at = NOW(),
+                        device_verified = EXCLUDED.device_verified, is_shared_device = EXCLUDED.is_shared_device,
+                        signature_verified = EXCLUDED.signature_verified
+                    WHERE attendance_log.status = 'FLAGGED' AND attendance_log.override_by IS NULL
+                        AND EXCLUDED.status = 'PASSED'
                  RETURNING status`,
-                [sessionId, studentId, riskScore, longitude, latitude, status, session.scanned_at]
+                [sessionId, studentId, riskScore, longitude, latitude, status, session.scanned_at,
+                    login.deviceVerified, login.isSharedDevice, signatureVerified]
             );
             if (inserted.rowCount === 0) {
                 const existing = await pool.query(
