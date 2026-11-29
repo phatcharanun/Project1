@@ -76,7 +76,7 @@ async function readSession(redis, req) {
     return typeof session.deviceVerified === 'boolean' ? session : null;
 }
 
-function createAuthRouter({ pool, redis, sendMail, config }) {
+function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
     const router = express.Router();
 
     const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: config.secureCookies, path: '/api' };
@@ -142,15 +142,28 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(429).json({ error: 'OTP_COOLDOWN', retry_after: OTP_RESEND_COOLDOWN_SECONDS });
             }
 
-            const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
             const email = `${studentId}@${config.emailDomain}`;
+            let student;
+            try {
+                student = await student360.lookupStudent(email);
+            } catch (error) {
+                console.error('Student 360 lookup failed:', error.message);
+                await redis.del(cooldownKey);
+                return res.status(503).json({ error: 'STUDENT360_UNAVAILABLE' });
+            }
+            // Same reply as a sent OTP, so the reply does not reveal who is an active student.
+            if (student?.student_status !== 'ACTIVE') {
+                return res.status(202).json({ email, expires_in: OTP_TTL_SECONDS });
+            }
+
+            const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
             await redis.set(`otp:${studentId}`, hashOtp(config.otpPepper, studentId, code).toString('hex'),
                 'EX', OTP_TTL_SECONDS);
             await redis.del(`otp:tries:${studentId}`);
 
             try {
                 await sendMail({
-                    to: email,
+                    to: student.email || email,
                     subject: 'รหัส OTP สำหรับลงทะเบียน CAMS',
                     text: `รหัส OTP ของคุณคือ ${code}\nรหัสนี้หมดอายุใน 5 นาที ห้ามบอกรหัสนี้กับผู้อื่น`
                 });
@@ -413,6 +426,33 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(409).json({ error: 'DEVICE_KEY_MISMATCH' });
             }
             return res.json({ registered: true });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Profile page: name and status come from Student 360 (API 1), not from CAMS.
+    router.get('/me', async (req, res, next) => {
+        try {
+            const login = await readSession(redis, req);
+            if (!login) {
+                return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            }
+            const email = `${login.studentId}@${config.emailDomain}`;
+            let student;
+            try {
+                student = await student360.lookupStudent(email);
+            } catch (error) {
+                console.error('Student 360 lookup failed:', error.message);
+                return res.status(503).json({ error: 'STUDENT360_UNAVAILABLE' });
+            }
+            return res.json({
+                student_id: login.studentId,
+                email: student?.email || email,
+                first_name_th: student?.first_name_th ?? null,
+                last_name_th: student?.last_name_th ?? null,
+                student_status: student?.student_status ?? null
+            });
         } catch (error) {
             return next(error);
         }

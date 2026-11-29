@@ -38,3 +38,10 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      # Student 360: keep mock until the real API and token exist, then set live + URL + token.
+      - key: STUDENT360_MODE
+        value: mock
+      - key: STUDENT360_BASE_URL
+        sync: false
+      - key: STUDENT360_API_TOKEN
+        sync: false

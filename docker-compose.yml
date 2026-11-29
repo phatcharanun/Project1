@@ -48,6 +48,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      STUDENT360_MODE: ${STUDENT360_MODE:-mock}
+      STUDENT360_BASE_URL: ${STUDENT360_BASE_URL:-}
+      STUDENT360_API_TOKEN: ${STUDENT360_API_TOKEN:-}
     depends_on:
       postgres-postgis:
         condition: service_healthy

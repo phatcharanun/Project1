@@ -29,6 +29,15 @@ function openProfilePage() {
     const studentId = localStorage.getItem(STUDENT_ID_KEY) || '';
     document.getElementById('profile-student-id').textContent = studentId;
     document.getElementById('profile-email').textContent = studentId ? `${studentId}@${STUDENT_EMAIL_DOMAIN}` : '';
+    const nameField = document.getElementById('profile-name');
+    nameField.textContent = '-';
+    // Name comes from Student 360 through the backend; offline or not logged in keeps "-".
+    fetch('/api/auth/me')
+        .then(response => (response.ok ? response.json() : null))
+        .then(me => {
+            if (me?.first_name_th) nameField.textContent = `${me.first_name_th} ${me.last_name_th ?? ''}`.trim();
+        })
+        .catch(() => {});
     document.body.classList.remove('notifications-page');
     document.body.classList.add('profile-page');
     document.querySelector('.app-header h1').textContent = 'ข้อมูลส่วนตัว';

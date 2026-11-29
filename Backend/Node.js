@@ -138,11 +138,13 @@ if (require.main === module) {
     const pool = require('./database');
     const redis = require('./redis');
     const { createMailer } = require('./mailer');
+    const { createStudent360 } = require('./student360');
     const port = Number(process.env.PORT || 3000);
     const app = createApp(pool, {
         redis,
         sendMail: createMailer(process.env),
-        config: createAuthConfig(process.env)
+        config: createAuthConfig(process.env),
+        student360: createStudent360(process.env)
     });
     const server = app.listen(port, '0.0.0.0', () => {
         console.log(`API and frontend listening on port ${port}`);
