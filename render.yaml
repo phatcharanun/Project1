@@ -16,6 +16,10 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      # Proxies between the student and the app (Vercel rewrite + Render's load balancer): count the
+      # addresses in X-Forwarded-For that are not the student's. Wrong: OTP limits count the wrong IP.
+      - key: TRUST_PROXY
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: RP_ID

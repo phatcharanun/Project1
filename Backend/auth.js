@@ -15,7 +15,8 @@ const visitorIdPattern = /^[0-9a-f]{32}$/;
 const OTP_TTL_SECONDS = 300;
 const OTP_MAX_TRIES = 5;
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
-const OTP_MAX_PER_IP_PER_HOUR = 20;
+// A whole campus shares one Wi-Fi IP; the 60 s cooldown per student is the main limit.
+const OTP_MAX_PER_IP_PER_HOUR = 200;
 const CHALLENGE_TTL_SECONDS = 300;
 // Long enough to sync scans queued while offline without a new OTP or biometric scan.
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -47,6 +48,19 @@ function loadSigningKey(value) {
     try {
         const key = crypto.createPublicKey({ key: Buffer.from(value, 'base64url'), format: 'der', type: 'spki' });
         return key.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? key : null;
+    } catch {
+        return null;
+    }
+}
+
+// The challenge the browser signed, read from the WebAuthn response; verifyAuthenticationResponse
+// checks it again against the stored one. null for anything malformed.
+function challengeOf(response) {
+    try {
+        const clientData = JSON.parse(Buffer.from(response.response.clientDataJSON, 'base64url').toString('utf8'));
+        return typeof clientData.challenge === 'string' && clientData.challenge.length <= 200
+            ? clientData.challenge
+            : null;
     } catch {
         return null;
     }
@@ -335,7 +349,9 @@ function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
                 allowCredentials: [{ id: device.credential_id, transports: device.transports || undefined }],
                 userVerification: 'required'
             });
-            await redis.set(`auth:${studentId}`, options.challenge, 'EX', CHALLENGE_TTL_SECONDS);
+            // Keyed by the challenge, not the student: anyone may ask for options, and keying by student
+            // let them overwrite (and so break) the student's own scan in progress.
+            await redis.set(`auth:${options.challenge}`, studentId, 'EX', CHALLENGE_TTL_SECONDS);
             return res.json(options);
         } catch (error) {
             return next(error);
@@ -349,8 +365,9 @@ function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
             return res.status(400).json({ error: 'INVALID_REQUEST' });
         }
         try {
-            const expectedChallenge = await redis.getdel(`auth:${studentId}`);
-            if (!expectedChallenge) {
+            const expectedChallenge = challengeOf(response);
+            // Single use, and only for the student it was issued to.
+            if (!expectedChallenge || await redis.getdel(`auth:${expectedChallenge}`) !== studentId) {
                 return res.status(401).json({ error: 'CHALLENGE_EXPIRED' });
             }
             const device = await getActiveDevice(studentId);

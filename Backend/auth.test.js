@@ -225,6 +225,22 @@ test('biometric login needs a bound passkey and a live challenge', async () => {
     assert.equal(badVisitor.body.error, 'INVALID_REQUEST');
 });
 
+test("asking for login options again does not cancel the student's own challenge", async () => {
+    const { post, redis } = await startApp({
+        devices: [{ external_user_id: '6610301001', device_fingerprint: null, credential_id: 'abc' }]
+    });
+    const mine = (await post('/webauthn/login/options', { student_id: '6610301001' })).body.challenge;
+    await post('/webauthn/login/options', { student_id: '6610301001' }); // e.g. someone else, same student ID
+    assert.equal(redis.store.get(`auth:${mine}`), '6610301001');
+
+    const signed = challenge => ({ id: 'abc', response: {
+        clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge })).toString('base64url')
+    } });
+    const otherStudent = await post('/webauthn/login/verify', { student_id: '6610301002', response: signed(mine) });
+    assert.equal(otherStudent.body.error, 'CHALLENGE_EXPIRED');
+    assert.equal(redis.store.get(`auth:${mine}`), undefined, 'a challenge is used once, even by the wrong student');
+});
+
 const newPublicKey = () => crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey
     .export({ format: 'der', type: 'spki' }).toString('base64url');
 

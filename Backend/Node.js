@@ -146,6 +146,11 @@ if (require.main === module) {
         config: createAuthConfig(process.env),
         student360: createStudent360(process.env)
     });
+    // Number of proxies in front of the app (Vercel rewrite, Render), so req.ip is the student's own IP
+    // and the per-IP OTP limit does not count every student as the proxy. Unset: no proxy (Docker locally).
+    if (process.env.TRUST_PROXY) {
+        app.set('trust proxy', Number(process.env.TRUST_PROXY));
+    }
     const server = app.listen(port, '0.0.0.0', () => {
         console.log(`API and frontend listening on port ${port}`);
     });
