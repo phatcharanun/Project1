@@ -78,8 +78,8 @@ async function getDeviceKey() {
 
 // The exact text the server checks (Backend/attendance.js scanMessage): change both together.
 function scanMessage(scan) {
-    return ['cams-scan-v1', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt]
-        .join('|');
+    return ['cams-scan-v2', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt,
+        scan.qrToken ?? ''].join('|');
 }
 
 async function signScan(scan) {
@@ -124,14 +124,22 @@ function setAttendanceStatus(message) {
     document.getElementById('attendance-status').textContent = message;
 }
 
-async function recordAttendance(sessionId, latitude, longitude) {
+async function recordAttendance(sessionId, qrToken, scannedAt, latitude, longitude) {
+    // Risk score factor BIOMETRIC: fingerprint/face now, so the server sees a fresh WebAuthn check.
+    // Offline, cancelled or unsupported: the scan is still saved and the server flags it.
+    if (navigator.onLine) {
+        setAttendanceStatus('กรุณาสแกนนิ้วมือหรือใบหน้าเพื่อยืนยันตัวตน...');
+        await biometricAuth.verifyBiometrics()
+            .catch(error => console.warn('[Attendance] Biometric check skipped:', error.code || error.message));
+    }
     const scan = {
         id: crypto.randomUUID(),
         studentId: biometricAuth.getStudentId(),
         sessionId,
+        qrToken,
         latitude,
         longitude,
-        scannedAt: Date.now(),
+        scannedAt,
         status: 'PENDING',
         courseId: null,
         error: null
@@ -186,7 +194,8 @@ async function sendPendingScans() {
                     elapsed_ms: Math.max(0, Date.now() - scan.scannedAt),
                     scan_id: scan.id,
                     scanned_at: scan.scannedAt,
-                    signature: scan.signature
+                    signature: scan.signature,
+                    qr_token: scan.qrToken
                 }),
                 signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS)
             });

@@ -1,5 +1,6 @@
 const { createStudent360Client, Student360Error } = require('./client');
 const { createStudent360Mock } = require('./mock');
+const { createAttendanceOutbox } = require('./outbox');
 
 // STUDENT360_MODE=mock (default) uses mock-data.json; live calls the real API.
 function createStudent360(env) {
@@ -20,4 +21,4 @@ function createStudent360(env) {
     return createStudent360Mock({ emailDomain });
 }
 
-module.exports = { createStudent360, Student360Error };
+module.exports = { createStudent360, createAttendanceOutbox, Student360Error };

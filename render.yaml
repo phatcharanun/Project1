@@ -30,6 +30,9 @@ services:
         value: cdti.ac.th
       - key: OTP_PEPPER
         generateValue: true
+      # Dynamic QR token secret: the API refuses to start without it.
+      - key: QR_SECRET
+        generateValue: true
       # Render's free plan blocks outbound ports 25, 465 and 587: use a provider
       # that accepts another port (e.g. 2525) or a paid plan.
       - key: SMTP_HOST

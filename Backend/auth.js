@@ -18,8 +18,8 @@ const OTP_RESEND_COOLDOWN_SECONDS = 60;
 // A whole campus shares one Wi-Fi IP; the 60 s cooldown per student is the main limit.
 const OTP_MAX_PER_IP_PER_HOUR = 200;
 const CHALLENGE_TTL_SECONDS = 300;
-// Long enough to sync scans queued while offline without a new OTP or biometric scan.
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+// One academic year: a student logs in once per device; logout or an admin device reset ends it sooner.
+const SESSION_TTL_SECONDS = 365 * 24 * 60 * 60;
 const SESSION_COOKIE = 'cams_session';
 
 function createAuthConfig(env) {
@@ -80,7 +80,8 @@ function sessionKey(req) {
     return cookie ? `session:${hashToken(cookie.slice(prefix.length))}` : null;
 }
 
-// Returns { studentId, deviceVerified, isSharedDevice }, or null when there is no login.
+// Returns { studentId, deviceVerified, isSharedDevice, biometricAt? }, or null when there is no login.
+// biometricAt: time of the last WebAuthn fingerprint/face check, used by the risk score at check-in.
 async function readSession(redis, req) {
     const key = sessionKey(req);
     const stored = key && await redis.get(key);
@@ -328,6 +329,8 @@ function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
             if (saved.rowCount === 0) {
                 return res.status(409).json({ error: 'DEVICE_ALREADY_BOUND' });
             }
+            // Registering also checked the fingerprint/face, so the first check-in needs no second prompt.
+            await redis.set(sessionKey(req), JSON.stringify({ ...login, biometricAt: Date.now() }), 'KEEPTTL');
             return res.status(201).json({ verified: true, student_id: login.studentId });
         } catch (error) {
             return next(error);
@@ -404,7 +407,7 @@ function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
             );
             // Device flags come from FingerprintJS, the same as for an OTP login.
             const deviceFlags = await checkDevice(studentId, visitorId, req.ip);
-            await startSession(res, { studentId, ...deviceFlags });
+            await startSession(res, { studentId, ...deviceFlags, biometricAt: Date.now() });
             return res.json({ verified: true, student_id: studentId });
         } catch (error) {
             return next(error);

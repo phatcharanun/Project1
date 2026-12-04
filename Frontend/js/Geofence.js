@@ -1,5 +1,7 @@
 let gpsRequestPending = false;
 let activeSessionId = null;
+let activeQrToken = null; // Dynamic QR token from the teacher screen; null for an old UUID-only QR.
+let activeQrScannedAt = null; // When the QR was read: the token is checked at this time, not after GPS.
 let attendancePending = false; // QR accepted, waiting for a fresh GPS position.
 let geofenceCheckSequence = 0;
 
@@ -14,10 +16,12 @@ function setGeofenceStatus(message, color, bold) {
 
 function setGeofenceSessionFromQr(qrData) {
     let sessionId = qrData.trim();
+    let qrToken = null;
     try {
         const payload = JSON.parse(sessionId);
         if (payload && typeof payload === 'object') {
             sessionId = payload.session_id;
+            qrToken = typeof payload.token === 'string' ? payload.token : null;
         }
     } catch (error) {
         // A raw UUID is also a supported QR payload.
@@ -31,6 +35,8 @@ function setGeofenceSessionFromQr(qrData) {
     }
 
     activeSessionId = sessionId;
+    activeQrToken = qrToken;
+    activeQrScannedAt = Date.now();
     console.log('[Geofence] QR session accepted.');
     attendancePending = true;
     setAttendanceStatus('กำลังระบุตำแหน่ง GPS...');
@@ -99,7 +105,7 @@ function handleSuccess(position) {
 
     if (attendancePending) {
         attendancePending = false;
-        recordAttendance(activeSessionId, currentLat, currentLng).catch(recordError => {
+        recordAttendance(activeSessionId, activeQrToken, activeQrScannedAt, currentLat, currentLng).catch(recordError => {
             console.error('[Attendance] Could not save the scan:', recordError);
             attendancePending = true;
             showGpsProblem('บันทึกข้อมูลในเครื่องไม่ได้');

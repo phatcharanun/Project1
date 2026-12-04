@@ -12,6 +12,7 @@ COPY Backend/attendance.js ./attendance.js
 COPY Backend/redis.js ./redis.js
 COPY Backend/mailer.js ./mailer.js
 COPY Backend/student360 ./student360
+COPY Backend/risk ./risk
 COPY Frontend ../Frontend
 
 ENV NODE_ENV=production

@@ -18,6 +18,7 @@ services:
       - ./Backend/migrations/002_attendance.sql:/docker-entrypoint-initdb.d/zz_002_attendance.sql
       - ./Backend/migrations/003_device_fingerprint.sql:/docker-entrypoint-initdb.d/zz_003_device_fingerprint.sql
       - ./Backend/migrations/004_device_key.sql:/docker-entrypoint-initdb.d/zz_004_device_key.sql
+      - ./Backend/migrations/005_risk_and_student360.sql:/docker-entrypoint-initdb.d/zz_005_risk_and_student360.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -43,6 +44,7 @@ services:
       WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-http://localhost:3000}
       STUDENT_EMAIL_DOMAIN: ${STUDENT_EMAIL_DOMAIN:-cdti.ac.th}
       OTP_PEPPER: ${OTP_PEPPER:-}
+      QR_SECRET: ${QR_SECRET:?set QR_SECRET in .env (see .env.example)}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -64,10 +66,40 @@ services:
     image: redis:7-alpine
     container_name: cams_redis
     restart: always
+    # Write every change to disk so login sessions survive a Docker restart.
+    command: redis-server --appendonly yes
     ports:
       - "127.0.0.1:6379:6379" # this computer only: Redis has no password and holds the login sessions
     volumes:
       - redisdata:/data
+
+  # 4. ให้มือถือที่เสียบ USB เปิด http://localhost:3000 ได้ (แทนการรัน adb reverse เองทุกครั้ง)
+  # Docker บน Windows มองไม่เห็น USB จึงใช้ adb server ของเครื่อง (127.0.0.1:5037) ผ่าน host.docker.internal
+  # ต้องมี adb server ทำงานบนเครื่องก่อน: รัน `adb start-server` หนึ่งครั้งหลังเปิดเครื่อง
+  adb-reverse:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.20
+        RUN apk add --no-cache android-tools
+    container_name: cams_adb_reverse
+    restart: unless-stopped
+    environment:
+      ADB_SERVER_SOCKET: tcp:host.docker.internal:5037
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # reverse หายทุกครั้งที่ถอดสาย จึงเช็กซ้ำทุก 3 วินาที
+    command:
+      - sh
+      - -c
+      - |
+        echo "waiting for phones on $$ADB_SERVER_SOCKET"
+        while true; do
+          for s in $$(adb devices 2>/dev/null | awk 'NR>1 && $$2=="device" {print $$1}'); do
+            adb -s "$$s" reverse --list | grep -q 'tcp:3000 tcp:3000' ||
+              { adb -s "$$s" reverse tcp:3000 tcp:3000 >/dev/null && echo "$$(date +%T) reverse tcp:3000 -> $$s"; }
+          done
+          sleep 3
+        done
 
 volumes:
   pgdata:
