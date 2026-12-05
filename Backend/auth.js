@@ -15,10 +15,11 @@ const visitorIdPattern = /^[0-9a-f]{32}$/;
 const OTP_TTL_SECONDS = 300;
 const OTP_MAX_TRIES = 5;
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
-const OTP_MAX_PER_IP_PER_HOUR = 20;
+// A whole campus shares one Wi-Fi IP; the 60 s cooldown per student is the main limit.
+const OTP_MAX_PER_IP_PER_HOUR = 200;
 const CHALLENGE_TTL_SECONDS = 300;
-// Long enough to sync scans queued while offline without a new OTP or biometric scan.
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+// One academic year: a student logs in once per device; logout or an admin device reset ends it sooner.
+const SESSION_TTL_SECONDS = 365 * 24 * 60 * 60;
 const SESSION_COOKIE = 'cams_session';
 
 function createAuthConfig(env) {
@@ -52,6 +53,19 @@ function loadSigningKey(value) {
     }
 }
 
+// The challenge the browser signed, read from the WebAuthn response; verifyAuthenticationResponse
+// checks it again against the stored one. null for anything malformed.
+function challengeOf(response) {
+    try {
+        const clientData = JSON.parse(Buffer.from(response.response.clientDataJSON, 'base64url').toString('utf8'));
+        return typeof clientData.challenge === 'string' && clientData.challenge.length <= 200
+            ? clientData.challenge
+            : null;
+    } catch {
+        return null;
+    }
+}
+
 function hashOtp(pepper, studentId, code) {
     return crypto.createHmac('sha256', pepper).update(`${studentId}:${code}`).digest();
 }
@@ -66,7 +80,8 @@ function sessionKey(req) {
     return cookie ? `session:${hashToken(cookie.slice(prefix.length))}` : null;
 }
 
-// Returns { studentId, deviceVerified, isSharedDevice }, or null when there is no login.
+// Returns { studentId, deviceVerified, isSharedDevice, biometricAt? }, or null when there is no login.
+// biometricAt: time of the last WebAuthn fingerprint/face check, used by the risk score at check-in.
 async function readSession(redis, req) {
     const key = sessionKey(req);
     const stored = key && await redis.get(key);
@@ -76,7 +91,7 @@ async function readSession(redis, req) {
     return typeof session.deviceVerified === 'boolean' ? session : null;
 }
 
-function createAuthRouter({ pool, redis, sendMail, config }) {
+function createAuthRouter({ pool, redis, sendMail, config, student360 }) {
     const router = express.Router();
 
     const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: config.secureCookies, path: '/api' };
@@ -142,15 +157,28 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(429).json({ error: 'OTP_COOLDOWN', retry_after: OTP_RESEND_COOLDOWN_SECONDS });
             }
 
-            const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
             const email = `${studentId}@${config.emailDomain}`;
+            let student;
+            try {
+                student = await student360.lookupStudent(email);
+            } catch (error) {
+                console.error('Student 360 lookup failed:', error.message);
+                await redis.del(cooldownKey);
+                return res.status(503).json({ error: 'STUDENT360_UNAVAILABLE' });
+            }
+            // Same reply as a sent OTP, so the reply does not reveal who is an active student.
+            if (student?.student_status !== 'ACTIVE') {
+                return res.status(202).json({ email, expires_in: OTP_TTL_SECONDS });
+            }
+
+            const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
             await redis.set(`otp:${studentId}`, hashOtp(config.otpPepper, studentId, code).toString('hex'),
                 'EX', OTP_TTL_SECONDS);
             await redis.del(`otp:tries:${studentId}`);
 
             try {
                 await sendMail({
-                    to: email,
+                    to: student.email || email,
                     subject: 'รหัส OTP สำหรับลงทะเบียน CAMS',
                     text: `รหัส OTP ของคุณคือ ${code}\nรหัสนี้หมดอายุใน 5 นาที ห้ามบอกรหัสนี้กับผู้อื่น`
                 });
@@ -301,6 +329,8 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
             if (saved.rowCount === 0) {
                 return res.status(409).json({ error: 'DEVICE_ALREADY_BOUND' });
             }
+            // Registering also checked the fingerprint/face, so the first check-in needs no second prompt.
+            await redis.set(sessionKey(req), JSON.stringify({ ...login, biometricAt: Date.now() }), 'KEEPTTL');
             return res.status(201).json({ verified: true, student_id: login.studentId });
         } catch (error) {
             return next(error);
@@ -322,7 +352,9 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 allowCredentials: [{ id: device.credential_id, transports: device.transports || undefined }],
                 userVerification: 'required'
             });
-            await redis.set(`auth:${studentId}`, options.challenge, 'EX', CHALLENGE_TTL_SECONDS);
+            // Keyed by the challenge, not the student: anyone may ask for options, and keying by student
+            // let them overwrite (and so break) the student's own scan in progress.
+            await redis.set(`auth:${options.challenge}`, studentId, 'EX', CHALLENGE_TTL_SECONDS);
             return res.json(options);
         } catch (error) {
             return next(error);
@@ -336,8 +368,9 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
             return res.status(400).json({ error: 'INVALID_REQUEST' });
         }
         try {
-            const expectedChallenge = await redis.getdel(`auth:${studentId}`);
-            if (!expectedChallenge) {
+            const expectedChallenge = challengeOf(response);
+            // Single use, and only for the student it was issued to.
+            if (!expectedChallenge || await redis.getdel(`auth:${expectedChallenge}`) !== studentId) {
                 return res.status(401).json({ error: 'CHALLENGE_EXPIRED' });
             }
             const device = await getActiveDevice(studentId);
@@ -374,7 +407,7 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
             );
             // Device flags come from FingerprintJS, the same as for an OTP login.
             const deviceFlags = await checkDevice(studentId, visitorId, req.ip);
-            await startSession(res, { studentId, ...deviceFlags });
+            await startSession(res, { studentId, ...deviceFlags, biometricAt: Date.now() });
             return res.json({ verified: true, student_id: studentId });
         } catch (error) {
             return next(error);
@@ -413,6 +446,33 @@ function createAuthRouter({ pool, redis, sendMail, config }) {
                 return res.status(409).json({ error: 'DEVICE_KEY_MISMATCH' });
             }
             return res.json({ registered: true });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Profile page: name and status come from Student 360 (API 1), not from CAMS.
+    router.get('/me', async (req, res, next) => {
+        try {
+            const login = await readSession(redis, req);
+            if (!login) {
+                return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            }
+            const email = `${login.studentId}@${config.emailDomain}`;
+            let student;
+            try {
+                student = await student360.lookupStudent(email);
+            } catch (error) {
+                console.error('Student 360 lookup failed:', error.message);
+                return res.status(503).json({ error: 'STUDENT360_UNAVAILABLE' });
+            }
+            return res.json({
+                student_id: login.studentId,
+                email: student?.email || email,
+                first_name_th: student?.first_name_th ?? null,
+                last_name_th: student?.last_name_th ?? null,
+                student_status: student?.student_status ?? null
+            });
         } catch (error) {
             return next(error);
         }

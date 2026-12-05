@@ -100,7 +100,7 @@ function createApp(pool, auth) {
 
     if (auth) {
         app.use('/api/auth', createAuthRouter({ pool, ...auth }));
-        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis }));
+        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis, qr: auth.qr }));
     }
 
     app.use('/api', (req, res) => {
@@ -138,17 +138,34 @@ if (require.main === module) {
     const pool = require('./database');
     const redis = require('./redis');
     const { createMailer } = require('./mailer');
+    const { createStudent360, createAttendanceOutbox } = require('./student360');
+    const { createQrTokens } = require('./risk');
     const port = Number(process.env.PORT || 3000);
+    const student360 = createStudent360(process.env);
     const app = createApp(pool, {
         redis,
         sendMail: createMailer(process.env),
-        config: createAuthConfig(process.env)
+        config: createAuthConfig(process.env),
+        student360,
+        qr: createQrTokens(process.env.QR_SECRET)
     });
+    // Number of proxies in front of the app (Vercel rewrite, Render), so req.ip is the student's own IP
+    // and the per-IP OTP limit does not count every student as the proxy. Unset: no proxy (Docker locally).
+    if (process.env.TRUST_PROXY) {
+        app.set('trust proxy', Number(process.env.TRUST_PROXY));
+    }
     const server = app.listen(port, '0.0.0.0', () => {
         console.log(`API and frontend listening on port ${port}`);
     });
 
+    // Sends PASSED check-ins to Student 360 (API 3); a failed send is retried on the next tick.
+    const outbox = createAttendanceOutbox({ pool, student360 });
+    const outboxTimer = setInterval(() => {
+        outbox.flush().catch(error => console.error('[Student360 outbox] Run failed:', error.message));
+    }, 30 * 1000);
+
     async function shutdown() {
+        clearInterval(outboxTimer);
         server.close();
         await Promise.all([pool.end(), redis.quit()]);
     }

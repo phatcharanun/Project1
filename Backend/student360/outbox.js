@@ -1,0 +1,60 @@
+// Outbox: sends PASSED check-ins to Student 360 (API 3) after they are saved, and retries until delivered.
+// The check-in itself never waits for Student 360, so a Student 360 outage cannot block attendance.
+const BATCH_SIZE = 50;
+
+// shortcut: no row lock, so only one API instance may run flush(); use FOR UPDATE SKIP LOCKED when scaling out.
+function createAttendanceOutbox({ pool, student360, log = console }) {
+    let running = false;
+
+    // Returns how many check-ins Student 360 accepted in this run.
+    async function flush() {
+        if (running) return 0;
+        running = true;
+        let sent = 0;
+        try {
+            const pending = await pool.query(
+                `SELECT l.log_id, l.external_user_id, l.session_id, l.risk_score, l.scanned_at, s.course_id
+                 FROM attendance_log l
+                 JOIN attendance_session s ON s.session_id = l.session_id
+                 WHERE l.status = 'PASSED' AND l.s360_sent_at IS NULL
+                 ORDER BY l.created_at
+                 LIMIT $1`,
+                [BATCH_SIZE]
+            );
+            for (const row of pending.rows) {
+                // shortcut: field names guessed, API.pdf does not list the API 3 body yet; fix here only.
+                const record = {
+                    student_id: row.external_user_id,
+                    course_code: row.course_id,
+                    session_id: row.session_id,
+                    status: 'PRESENT',
+                    risk_score: Number(row.risk_score),
+                    check_in_method: 'CAMS_QR',
+                    scanned_at: row.scanned_at?.toISOString() ?? null
+                };
+                let receipt;
+                try {
+                    // log_id is the idempotency key, so a retry after a lost response is not recorded twice.
+                    receipt = await student360.submitAttendance(record, row.log_id);
+                } catch (error) {
+                    // Stop this run: the next rows would most likely fail the same way. Retried next run.
+                    log.warn(`[Student360 outbox] ${row.log_id} not sent: ${error.message}`);
+                    break;
+                }
+                await pool.query(
+                    `UPDATE attendance_log SET s360_transaction_id = $2, s360_sent_at = NOW()
+                     WHERE log_id = $1`,
+                    [row.log_id, receipt.transaction_id ?? null]
+                );
+                sent += 1;
+            }
+            return sent;
+        } finally {
+            running = false;
+        }
+    }
+
+    return { flush };
+}
+
+module.exports = { createAttendanceOutbox };

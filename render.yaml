@@ -16,6 +16,10 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      # Proxies between the student and the app (Vercel rewrite + Render's load balancer): count the
+      # addresses in X-Forwarded-For that are not the student's. Wrong: OTP limits count the wrong IP.
+      - key: TRUST_PROXY
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: RP_ID
@@ -25,6 +29,9 @@ services:
       - key: STUDENT_EMAIL_DOMAIN
         value: cdti.ac.th
       - key: OTP_PEPPER
+        generateValue: true
+      # Dynamic QR token secret: the API refuses to start without it.
+      - key: QR_SECRET
         generateValue: true
       # Render's free plan blocks outbound ports 25, 465 and 587: use a provider
       # that accepts another port (e.g. 2525) or a paid plan.
@@ -37,4 +44,11 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
+        sync: false
+      # Student 360: keep mock until the real API and token exist, then set live + URL + token.
+      - key: STUDENT360_MODE
+        value: mock
+      - key: STUDENT360_BASE_URL
+        sync: false
+      - key: STUDENT360_API_TOKEN
         sync: false

@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
 const { createApp } = require('./Node');
 const { createAuthConfig, hashToken } = require('./auth');
+const { createQrTokens } = require('./risk');
 
 const studentId = '6610301000';
 const token = 'test-token';
@@ -17,11 +18,12 @@ const scan = {
 const deviceKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const publicKey = deviceKey.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
 const otherKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const qr = createQrTokens('test-qr-secret-that-is-at-least-32-bytes');
 
 // Signs like Frontend/js/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
 function sign(body, key = deviceKey.privateKey) {
-    const message = ['cams-scan-v1', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
-        body.scanned_at].join('|');
+    const message = ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
+        body.scanned_at, body.qr_token ?? ''].join('|');
     return crypto.sign('sha256', Buffer.from(message), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
 }
 
@@ -37,13 +39,15 @@ afterEach(async () => {
 
 // The scan the phone sends: signed by signWith (null: unsigned), then changed by `after` (tampering).
 function signed(body, signWith, after) {
-    const full = { ...scan, scan_id: crypto.randomUUID(), scanned_at: Date.now(), ...body };
+    const full = {
+        ...scan, scan_id: crypto.randomUUID(), scanned_at: Date.now(), qr_token: qr.issue(scan.session_id).token, ...body
+    };
     if (signWith) full.signature = sign(full, signWith);
     return { ...full, ...after };
 }
 
 async function submit({ session = openSession, body = {}, cookie = `cams_session=${token}`,
-    login = { studentId, deviceVerified: true, isSharedDevice: false },
+    login = { studentId, deviceVerified: true, isSharedDevice: false, biometricAt: Date.now() },
     conflict = null, path = '/api/attendance', signWith = deviceKey.privateKey, after = {} } = {}) {
     const store = new Map([[`session:${hashToken(token)}`, JSON.stringify(login)]]);
     const inserts = [];
@@ -58,7 +62,7 @@ async function submit({ session = openSession, body = {}, cookie = `cams_session
         }
     };
     const redis = { get: async key => store.get(key) ?? null, del: async key => store.delete(key) };
-    const server = createApp(pool, { redis, sendMail: async () => {}, config: createAuthConfig({}) }).listen(0);
+    const server = createApp(pool, { redis, sendMail: async () => {}, config: createAuthConfig({}), qr }).listen(0);
     servers.push(server);
     await new Promise(resolve => server.once('listening', resolve));
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -72,8 +76,10 @@ async function submit({ session = openSession, body = {}, cookie = `cams_session
 test('a fresh scan in an open session passes', async () => {
     const res = await submit();
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { status: 'PASSED', course_id: 'CS101', duplicate: false });
+    assert.deepEqual(res.body, { status: 'PASSED', course_id: 'CS101', duplicate: false, risk_score: 0, reasons: [] });
     assert.equal(res.inserts.length, 1);
+    assert.equal(res.inserts[0][2], 0);
+    assert.deepEqual(res.inserts[0][10], []);
 });
 
 test('a late sync is flagged, whether or not the session is still open', async () => {
@@ -143,6 +149,36 @@ test('a check-in passes only with a valid signature by the registered device key
         assert.equal(res.body.status, 'FLAGGED', JSON.stringify(options));
         assert.equal(res.inserts[0][9], false);
     }
+});
+
+test('a check-in passes only with the Dynamic QR token shown at the scan time', async () => {
+    const stale = qr.issue(scan.session_id, Date.now() - 60_000).token;
+    const otherSession = qr.issue('00000000-0000-4000-8000-000000000002').token;
+    for (const body of [{ qr_token: undefined }, { qr_token: stale }, { qr_token: otherSession }, { qr_token: 42 }]) {
+        const res = await submit({ body });
+        assert.equal(res.status, 201);
+        assert.equal(res.body.status, 'FLAGGED', JSON.stringify(body));
+    }
+    // A token swapped in after signing breaks the device signature.
+    const swapped = await submit({ after: { qr_token: qr.issue(scan.session_id).token.replace(/^./, c => c === 'A' ? 'B' : 'A') } });
+    assert.equal(swapped.body.status, 'FLAGGED');
+});
+
+test('a check-in passes only with a fingerprint/face check near the scan time', async () => {
+    const base = { studentId, deviceVerified: true, isSharedDevice: false };
+    for (const login of [base, { ...base, biometricAt: Date.now() - 10 * 60_000 }]) {
+        const res = await submit({ login });
+        assert.equal(res.body.status, 'FLAGGED');
+        assert.deepEqual(res.body.reasons, ['BIOMETRIC']);
+        assert.equal(res.body.risk_score, 0.2);
+    }
+});
+
+test('the risk score adds up every failed factor', async () => {
+    const res = await submit({ session: { ...openSession, inside: false }, body: { qr_token: undefined } });
+    assert.deepEqual(res.body.reasons, ['GEOFENCE', 'QR']);
+    assert.equal(res.body.risk_score, 0.6);
+    assert.deepEqual(res.inserts[0].slice(2, 3), [0.6]);
 });
 
 test('needs an OTP login for the same student', async () => {

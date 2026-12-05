@@ -1,0 +1,43 @@
+{
+    "students": [
+        {
+            "student_id": "6610301000",
+            "first_name_th": "กานดา",
+            "last_name_th": "สุขสันต์",
+            "student_status": "ACTIVE"
+        },
+        {
+            "student_id": "6610301015",
+            "first_name_th": "ลาออก",
+            "last_name_th": "ทดสอบ",
+            "student_status": "RESIGNED"
+        }
+    ],
+    "active_schedule": [
+        {
+            "course_code": "CS101",
+            "course_name": "Computer Programming",
+            "section": "001",
+            "teacher": { "teacher_id": "T001", "name": "อาจารย์สมศรี การยาง" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15309" },
+            "total_students": 46
+        },
+        {
+            "course_code": "CS102",
+            "course_name": "Data Structures",
+            "section": "002",
+            "teacher": { "teacher_id": "T002", "name": "อาจารย์สมชาย รื่นรมณ์" },
+            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15310" },
+            "total_students": 30
+        },
+        {
+            "course_code": "CS103",
+            "course_name": "AI and Machine Learning",
+            "section": "003",
+            "teacher": { "teacher_id": "T003", "name": "อาจารย์มนตรี ศรีสวัสดิ์" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15311" },
+            "total_students": 45
+        }
+        
+    ]
+}

@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
 const { createApp } = require('./Node');
 const { createAuthConfig } = require('./auth');
+const { createStudent360Mock } = require('./student360/mock');
 
 const servers = [];
 
@@ -60,14 +61,15 @@ function createFakePool(devices) {
     };
 }
 
-async function startApp({ devices = [] } = {}) {
+async function startApp({ devices = [], student360 = createStudent360Mock({ emailDomain: 'cdti.ac.th' }) } = {}) {
     const mails = [];
     const pool = createFakePool(devices);
     const redis = createFakeRedis();
     const app = createApp(pool, {
         redis,
         sendMail: async mail => { mails.push(mail); },
-        config: createAuthConfig({})
+        config: createAuthConfig({}),
+        student360
     });
     const server = app.listen(0);
     servers.push(server);
@@ -88,7 +90,13 @@ async function startApp({ devices = [] } = {}) {
         if (visitorId !== undefined) body.visitor_id = visitorId;
         return post('/otp/verify', body);
     };
-    return { post, mails, redis, pool, login };
+    const get = async (path, cookie = '') => {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth${path}`, {
+            headers: { cookie }
+        });
+        return { status: response.status, body: await response.json() };
+    };
+    return { post, get, mails, redis, pool, login };
 }
 
 const codeFrom = mail => mail.text.match(/\d{6}/)[0];
@@ -217,6 +225,22 @@ test('biometric login needs a bound passkey and a live challenge', async () => {
     assert.equal(badVisitor.body.error, 'INVALID_REQUEST');
 });
 
+test("asking for login options again does not cancel the student's own challenge", async () => {
+    const { post, redis } = await startApp({
+        devices: [{ external_user_id: '6610301001', device_fingerprint: null, credential_id: 'abc' }]
+    });
+    const mine = (await post('/webauthn/login/options', { student_id: '6610301001' })).body.challenge;
+    await post('/webauthn/login/options', { student_id: '6610301001' }); // e.g. someone else, same student ID
+    assert.equal(redis.store.get(`auth:${mine}`), '6610301001');
+
+    const signed = challenge => ({ id: 'abc', response: {
+        clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge })).toString('base64url')
+    } });
+    const otherStudent = await post('/webauthn/login/verify', { student_id: '6610301002', response: signed(mine) });
+    assert.equal(otherStudent.body.error, 'CHALLENGE_EXPIRED');
+    assert.equal(redis.store.get(`auth:${mine}`), undefined, 'a challenge is used once, even by the wrong student');
+});
+
 const newPublicKey = () => crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey
     .export({ format: 'der', type: 'spki' }).toString('base64url');
 
@@ -238,4 +262,38 @@ test('device key: one P-256 key per student, and one student per key', async () 
 
     const b = (await login('6610301001', null)).cookie;
     assert.equal((await post('/device-key', { public_key: key }, b)).body.error, 'DEVICE_KEY_IN_USE');
+});
+
+test('a student Student 360 does not list as ACTIVE gets the same reply but no OTP', async () => {
+    const { post, mails, redis } = await startApp();
+    const res = await post('/otp/request', { student_id: '6610301015' });
+    assert.equal(res.status, 202);
+    assert.equal(res.body.email, '6610301015@cdti.ac.th');
+    assert.equal(mails.length, 0);
+    assert.equal(redis.store.get('otp:6610301015'), undefined);
+});
+
+test('no OTP is sent while Student 360 is unreachable', async () => {
+    const down = { lookupStudent: async () => { throw new Error('timeout'); } };
+    const { post, mails, redis } = await startApp({ student360: down });
+    const res = await post('/otp/request', { student_id: '6610301000' });
+    assert.equal(res.status, 503);
+    assert.equal(res.body.error, 'STUDENT360_UNAVAILABLE');
+    assert.equal(mails.length, 0);
+    assert.equal(redis.store.get('otp:cool:6610301000'), undefined, 'cooldown cleared so the student can retry');
+});
+
+test('/me returns the name from Student 360 for the logged-in student only', async () => {
+    const { get, login } = await startApp();
+    assert.equal((await get('/me')).status, 401);
+    const { cookie } = await login('6610301000', null);
+    const me = await get('/me', cookie.split(';')[0]);
+    assert.equal(me.status, 200);
+    assert.deepEqual(me.body, {
+        student_id: '6610301000',
+        email: '6610301000@cdti.ac.th',
+        first_name_th: 'กานดา',
+        last_name_th: 'สุขสันต์',
+        student_status: 'ACTIVE'
+    });
 });

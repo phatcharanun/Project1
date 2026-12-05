@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { readSession, loadSigningKey } = require('./auth');
+const { scoreScan, biometricNear } = require('./risk');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -12,8 +13,8 @@ const inRange = (value, min, max) => typeof value === 'number' && value >= min &
 
 // The exact text the device signs (Frontend/js/attendance.js scanMessage): change both together.
 function scanMessage(body) {
-    return ['cams-scan-v1', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
-        body.scanned_at].join('|');
+    return ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
+        body.scanned_at, body.qr_token ?? ''].join('|');
 }
 
 // True only for a P1363 (r||s) ECDSA P-256 SHA-256 signature, as WebCrypto makes, by the stored key.
@@ -27,7 +28,7 @@ function verifyScan(signingKey, body) {
         Buffer.from(body.signature, 'base64url'));
 }
 
-function createAttendanceRouter({ pool, redis }) {
+function createAttendanceRouter({ pool, redis, qr }) {
     const router = express.Router();
 
     // elapsed_ms is the age of the scan on the student's own clock, so a wrong device clock does not matter.
@@ -84,8 +85,17 @@ function createAttendanceRouter({ pool, redis }) {
             }
             // Unsigned, or signed by a key that is not this student's registered device key: FLAGGED.
             const signatureVerified = verifyScan(session.signing_key, req.body);
-            const status = session.active && session.scanned_in_time && session.inside && signatureVerified
-                && elapsedMs <= LIVE_MAX_ELAPSED_MS ? 'PASSED' : 'FLAGGED';
+            // Dynamic QR (anti-replay): the token must be the one on the teacher screen at the scan time.
+            // shortcut: the scan time comes from elapsed_ms, so a forwarded photo can pass for up to
+            // LIVE_MAX_ELAPSED_MS; check at server time instead once GPS is fast enough on real phones.
+            const scannedAtMs = session.scanned_at.getTime();
+            const { riskScore, status, reasons } = scoreScan({
+                GEOFENCE: session.inside,
+                QR: qr.verify(sessionId, req.body.qr_token, scannedAtMs),
+                BIOMETRIC: biometricNear(login.biometricAt, scannedAtMs),
+                DEVICE_KEY: signatureVerified,
+                TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS
+            });
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
             // A student flagged outside may still walk in and scan again to pass.
             const canUpgrade = session.existing_status === 'FLAGGED' && status === 'PASSED';
@@ -96,23 +106,21 @@ function createAttendanceRouter({ pool, redis }) {
                 return res.status(410).json({ error: 'SESSION_NOT_ACTIVE' });
             }
 
-            // shortcut: fixed risk scores, replace when the Trust Score model exists.
-            const riskScore = status === 'PASSED' ? 0 : 0.5;
             const inserted = await pool.query(
                 `INSERT INTO attendance_log
                     (session_id, external_user_id, provider_used, risk_score, location_point, status, scanned_at,
-                     device_verified, is_shared_device, signature_verified)
-                 VALUES ($1, $2, 'EMAIL_OTP', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9, $10)
+                     device_verified, is_shared_device, signature_verified, risk_reasons)
+                 VALUES ($1, $2, 'EMAIL_OTP', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9, $10, $11)
                  ON CONFLICT (session_id, external_user_id) DO UPDATE
                     SET risk_score = EXCLUDED.risk_score, location_point = EXCLUDED.location_point,
                         status = EXCLUDED.status, scanned_at = EXCLUDED.scanned_at, created_at = NOW(),
                         device_verified = EXCLUDED.device_verified, is_shared_device = EXCLUDED.is_shared_device,
-                        signature_verified = EXCLUDED.signature_verified
+                        signature_verified = EXCLUDED.signature_verified, risk_reasons = EXCLUDED.risk_reasons
                     WHERE attendance_log.status = 'FLAGGED' AND attendance_log.override_by IS NULL
                         AND EXCLUDED.status = 'PASSED'
                  RETURNING status`,
                 [sessionId, studentId, riskScore, longitude, latitude, status, session.scanned_at,
-                    login.deviceVerified, login.isSharedDevice, signatureVerified]
+                    login.deviceVerified, login.isSharedDevice, signatureVerified, reasons]
             );
             if (inserted.rowCount === 0) {
                 const existing = await pool.query(
@@ -123,7 +131,9 @@ function createAttendanceRouter({ pool, redis }) {
                     status: existing.rows[0].status, course_id: session.course_id, duplicate: true
                 });
             }
-            return res.status(201).json({ status, course_id: session.course_id, duplicate: false });
+            return res.status(201).json({
+                status, course_id: session.course_id, duplicate: false, risk_score: riskScore, reasons
+            });
         } catch (error) {
             return next(error);
         }

@@ -78,8 +78,8 @@ async function getDeviceKey() {
 
 // The exact text the server checks (Backend/attendance.js scanMessage): change both together.
 function scanMessage(scan) {
-    return ['cams-scan-v1', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt]
-        .join('|');
+    return ['cams-scan-v2', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt,
+        scan.qrToken ?? ''].join('|');
 }
 
 async function signScan(scan) {
@@ -114,6 +114,23 @@ async function getPendingScans() {
     return (await getStudentScans()).filter(scan => scan.status === 'PENDING');
 }
 
+// Thai names for the server's risk factors (Backend/risk/score.js WEIGHTS): change both together.
+const RISK_FACTOR_LABELS = {
+    GEOFENCE: 'ตำแหน่ง',
+    QR: 'QR',
+    BIOMETRIC: 'ยืนยันตัวตน',
+    DEVICE_KEY: 'อุปกรณ์',
+    TIME: 'เวลา'
+};
+
+// Trust Score = 100% minus the server's risk score; scans sent before the server returned it show the status only.
+function describeTrust(scan) {
+    if (!Number.isFinite(scan.riskScore)) return describeScan(scan);
+    const trust = Math.round((1 - scan.riskScore) * 100);
+    const failed = (scan.reasons ?? []).map(name => RISK_FACTOR_LABELS[name] ?? name);
+    return `${trust}% · ${describeScan(scan)}${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+}
+
 function describeScan(scan) {
     return scan.status === 'FAILED'
         ? `ไม่สำเร็จ: ${ATTENDANCE_REJECTIONS[scan.error]}`
@@ -124,14 +141,22 @@ function setAttendanceStatus(message) {
     document.getElementById('attendance-status').textContent = message;
 }
 
-async function recordAttendance(sessionId, latitude, longitude) {
+async function recordAttendance(sessionId, qrToken, scannedAt, latitude, longitude) {
+    // Risk score factor BIOMETRIC: fingerprint/face now, so the server sees a fresh WebAuthn check.
+    // Offline, cancelled or unsupported: the scan is still saved and the server flags it.
+    if (navigator.onLine) {
+        setAttendanceStatus('กรุณาสแกนนิ้วมือหรือใบหน้าเพื่อยืนยันตัวตน...');
+        await biometricAuth.verifyBiometrics()
+            .catch(error => console.warn('[Attendance] Biometric check skipped:', error.code || error.message));
+    }
     const scan = {
         id: crypto.randomUUID(),
         studentId: biometricAuth.getStudentId(),
         sessionId,
+        qrToken,
         latitude,
         longitude,
-        scannedAt: Date.now(),
+        scannedAt,
         status: 'PENDING',
         courseId: null,
         error: null
@@ -186,7 +211,8 @@ async function sendPendingScans() {
                     elapsed_ms: Math.max(0, Date.now() - scan.scannedAt),
                     scan_id: scan.id,
                     scanned_at: scan.scannedAt,
-                    signature: scan.signature
+                    signature: scan.signature,
+                    qr_token: scan.qrToken
                 }),
                 signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS)
             });
@@ -199,6 +225,11 @@ async function sendPendingScans() {
         if (response.ok && ATTENDANCE_LABELS[result.status]) {
             scan.status = result.status;
             scan.courseId = result.course_id;
+            // Duplicate answers carry no score: keep the one saved from the first answer.
+            if (Number.isFinite(result.risk_score)) {
+                scan.riskScore = result.risk_score;
+                scan.reasons = result.reasons;
+            }
         } else if (ATTENDANCE_REJECTIONS[result.error]) {
             scan.status = 'FAILED';
             scan.error = result.error;
@@ -245,7 +276,7 @@ async function renderAttendance() {
     // Trust Score shows this student's latest check-in result; the GPS badge only shows the location.
     const latest = scans.at(-1);
     const trustScore = document.getElementById('trust-score');
-    trustScore.textContent = latest ? describeScan(latest) : 'รอข้อมูล';
+    trustScore.textContent = latest ? describeTrust(latest) : 'รอข้อมูล';
     trustScore.dataset.status = latest?.status ?? '';
 
     document.getElementById('attendance-empty').hidden = scans.length > 0;

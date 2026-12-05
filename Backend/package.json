@@ -6,7 +6,9 @@
   "main": "Node.js",
   "scripts": {
     "start": "node Node.js",
-    "test": "node --test"
+    "test": "node --test",
+    "qr": "node risk/qr-cli.js",
+    "session": "node scripts/demo-session.js"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.1.0",
@@ -14,7 +16,8 @@
     "ioredis": "^6.1.0",
     "nodemailer": "^10.6.1",
     "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "qrcode": "^1.5.4"
   }
 }
-
-
