@@ -40,6 +40,8 @@ let end = new Date(`${today}T${schedule.schedule.end_time}:00+07:00`);
 if (Date.now() < start || Date.now() > end) {
     end = new Date(Date.now() + (end - start));
     start = new Date();
+    console.warn(`WARNING: now is outside ${schedule.course_code} class time `
+        + `${schedule.schedule.start_time}-${schedule.schedule.end_time}; the session opens from now (demo only).`);
 }
 
 async function main() {

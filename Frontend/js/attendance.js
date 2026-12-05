@@ -114,6 +114,23 @@ async function getPendingScans() {
     return (await getStudentScans()).filter(scan => scan.status === 'PENDING');
 }
 
+// Thai names for the server's risk factors (Backend/risk/score.js WEIGHTS): change both together.
+const RISK_FACTOR_LABELS = {
+    GEOFENCE: 'ตำแหน่ง',
+    QR: 'QR',
+    BIOMETRIC: 'ยืนยันตัวตน',
+    DEVICE_KEY: 'อุปกรณ์',
+    TIME: 'เวลา'
+};
+
+// Trust Score = 100% minus the server's risk score; scans sent before the server returned it show the status only.
+function describeTrust(scan) {
+    if (!Number.isFinite(scan.riskScore)) return describeScan(scan);
+    const trust = Math.round((1 - scan.riskScore) * 100);
+    const failed = (scan.reasons ?? []).map(name => RISK_FACTOR_LABELS[name] ?? name);
+    return `${trust}% · ${describeScan(scan)}${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+}
+
 function describeScan(scan) {
     return scan.status === 'FAILED'
         ? `ไม่สำเร็จ: ${ATTENDANCE_REJECTIONS[scan.error]}`
@@ -208,6 +225,11 @@ async function sendPendingScans() {
         if (response.ok && ATTENDANCE_LABELS[result.status]) {
             scan.status = result.status;
             scan.courseId = result.course_id;
+            // Duplicate answers carry no score: keep the one saved from the first answer.
+            if (Number.isFinite(result.risk_score)) {
+                scan.riskScore = result.risk_score;
+                scan.reasons = result.reasons;
+            }
         } else if (ATTENDANCE_REJECTIONS[result.error]) {
             scan.status = 'FAILED';
             scan.error = result.error;
@@ -254,7 +276,7 @@ async function renderAttendance() {
     // Trust Score shows this student's latest check-in result; the GPS badge only shows the location.
     const latest = scans.at(-1);
     const trustScore = document.getElementById('trust-score');
-    trustScore.textContent = latest ? describeScan(latest) : 'รอข้อมูล';
+    trustScore.textContent = latest ? describeTrust(latest) : 'รอข้อมูล';
     trustScore.dataset.status = latest?.status ?? '';
 
     document.getElementById('attendance-empty').hidden = scans.length > 0;

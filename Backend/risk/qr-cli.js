@@ -21,14 +21,17 @@ process.env.DB_NAME ??= process.env.POSTGRES_DB || 'cams_db';
 
 const qr = createQrTokens(process.env.QR_SECRET);
 
-async function newestOpenSession(courseCode) {
+// arg: a session_id, a course code (newest open session of it), or nothing (newest open session).
+async function findSession(arg) {
     const pool = require('../database');
+    const byId = SESSION_ID_PATTERN.test(arg || '');
     try {
         const { rows } = await pool.query(
             `SELECT session_id, course_id FROM attendance_session
-             WHERE valid_time_range @> NOW() AND ($1::text IS NULL OR course_id ILIKE $1)
+             WHERE CASE WHEN $2 THEN session_id::text = lower($1::text)
+                   ELSE valid_time_range @> NOW() AND ($1::text IS NULL OR course_id ILIKE $1) END
              ORDER BY created_at DESC LIMIT 1`,
-            [courseCode ?? null]
+            [arg ?? null, byId]
         );
         return rows[0];
     } finally {
@@ -37,16 +40,31 @@ async function newestOpenSession(courseCode) {
 }
 
 // Served over http (not a file) so the page asks for a fresh QR each time, and shows an error once this stops.
+// Warns, never blocks: a session opened outside its class time (npm run session at another hour) still works.
+// shortcut: class times come from the Student 360 mock schedule; use getActiveSchedule() when the live API exists.
+function scheduleWarning(courseId, now = Date.now()) {
+    const { active_schedule: courses } = require('../student360/mock-data.json');
+    const course = courses.find(c => c.course_code === courseId);
+    if (!course) return `ไม่พบวิชา ${courseId} ในตารางเรียน`;
+    const today = new Date(now + 7 * 3600_000).toISOString().slice(0, 10); // schedule times are Thai time
+    const { start_time: from, end_time: to } = course.schedule;
+    const inClass = now >= Date.parse(`${today}T${from}:00+07:00`) && now <= Date.parse(`${today}T${to}:00+07:00`);
+    return inClass ? null : `ตอนนี้อยู่นอกเวลาเรียนของ ${courseId} (${from}-${to}) ตามตาราง`;
+}
+
 function serve(sessionId, label) {
     http.createServer(async (req, res) => {
         const { token, expiresAt } = qr.issue(sessionId);
         // Same payload Frontend/js/Geofence.js setGeofenceSessionFromQr reads.
         const payload = JSON.stringify({ session_id: sessionId, token });
         const svg = await QRCode.toString(payload, { type: 'svg', margin: 2 });
+        const warning = scheduleWarning(label);
+        const banner = warning
+            ? `<p style="background:#fde68a;color:#78350f;padding:8px 12px;text-align:center">⚠ ${warning}</p>` : '';
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2">
 <title>CAMS QR</title><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:sans-serif">
-<div style="width:min(85vh,90vw)">${svg}<p style="text-align:center">${label}<br>${sessionId}<br>
+<div style="width:min(85vh,90vw)">${banner}${svg}<p style="text-align:center">${label}<br>${sessionId}<br>
 token ${token} · QR ใหม่เวลา ${new Date(expiresAt).toLocaleTimeString()}</p></div>`);
     }).on('error', error => {
         console.error(error.code === 'EADDRINUSE'
@@ -57,27 +75,21 @@ token ${token} · QR ใหม่เวลา ${new Date(expiresAt).toLocaleTime
         // 127.0.0.1, not localhost: some browsers try ::1 for localhost, where this server does not listen.
         const url = `http://127.0.0.1:${PORT}`;
         console.log(`${label} ${sessionId}`);
+        const warning = scheduleWarning(label);
+        if (warning) console.warn(`WARNING: ${warning}`);
         console.log(`QR page: ${url}  (new QR every ${qr.stepMs / 1000} s; keep this window open, Ctrl+C to stop)`);
         exec(process.platform === 'win32' ? `start "" "${url}"` : `open "${url}"`);
     });
 }
 
 async function main() {
-    let sessionId = process.argv[2];
-    let label = '';
-    if (!SESSION_ID_PATTERN.test(sessionId || '')) {
-        const session = await newestOpenSession(sessionId);
-        if (!session) {
-            console.error(`No open session${sessionId ? ` for ${sessionId}` : ''}: run \`npm run session -- <course_code>\` first.`);
-            process.exit(1);
-        }
-        ({ session_id: sessionId, course_id: label } = session);
-    }
-    if (!SESSION_ID_PATTERN.test(sessionId)) {
-        console.error('Usage: npm run qr [-- <course_code | session_id>]');
+    const arg = process.argv[2];
+    const session = await findSession(arg);
+    if (!session) {
+        console.error(`No open session${arg ? ` for ${arg}` : ''}: run \`npm run session -- <course_code>\` first.`);
         process.exit(1);
     }
-    serve(sessionId, label);
+    serve(session.session_id, session.course_id);
 }
 
 main().catch(error => {
