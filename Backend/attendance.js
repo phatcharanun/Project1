@@ -1,13 +1,15 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { readSession, loadSigningKey } = require('./auth');
-const { scoreScan, biometricNear } = require('./risk');
+const { scoreScan, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('./risk');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIVE_MAX_ELAPSED_MS = 2 * 60 * 1000;
 const MAX_ELAPSED_MS = 7 * 24 * 60 * 60 * 1000;
 const SYNC_WINDOW_HOURS = 24;
+// Other check-ins compared for impossible travel; farther apart in time, 50 km/h reaches anywhere near campus.
+const TRAVEL_WINDOW_HOURS = 12;
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
@@ -72,12 +74,20 @@ function createAttendanceRouter({ pool, redis, qr }) {
                     COALESCE(upper(s.valid_time_range) + $6::int * INTERVAL '1 hour' >= NOW(), TRUE) AS sync_open,
                     point_in_geofence(scan.point, s.geofence_polygon) AS inside,
                     (SELECT signing_key FROM user_device
-                     WHERE external_user_id = $5 AND revoked_at IS NULL) AS signing_key
+                     WHERE external_user_id = $5 AND revoked_at IS NULL) AS signing_key,
+                    -- Fastest speed (m/s) to this student's other check-ins, before or after: offline scans sync late.
+                    (SELECT MAX(GREATEST(ST_DistanceSphere(p.location_point, scan.point) - $7::double precision, 0)
+                            / GREATEST(ABS(EXTRACT(EPOCH FROM p.scanned_at - scan.scanned_at)), 1))
+                     FROM attendance_log p
+                     WHERE p.external_user_id = $5 AND p.session_id <> s.session_id
+                        AND p.scanned_at BETWEEN scan.scanned_at - $8::int * INTERVAL '1 hour'
+                            AND scan.scanned_at + $8::int * INTERVAL '1 hour') AS travel_mps
                 FROM attendance_session s
                 CROSS JOIN scan
                 LEFT JOIN attendance_log l ON l.session_id = s.session_id AND l.external_user_id = $5
                 WHERE s.session_id = $3::uuid`,
-                [longitude, latitude, sessionId, elapsedMs, studentId, SYNC_WINDOW_HOURS]
+                [longitude, latitude, sessionId, elapsedMs, studentId, SYNC_WINDOW_HOURS, GPS_TOLERANCE_M,
+                    TRAVEL_WINDOW_HOURS]
             );
             const session = found.rows[0];
             if (!session) {
@@ -94,7 +104,9 @@ function createAttendanceRouter({ pool, redis, qr }) {
                 QR: qr.verify(sessionId, req.body.qr_token, scannedAtMs),
                 BIOMETRIC: biometricNear(login.biometricAt, scannedAtMs),
                 DEVICE_KEY: signatureVerified,
-                TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS
+                TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS,
+                // NULL (no other check-in nearby in time) becomes 0 and passes.
+                TRAVEL: travelPossible(Number(session.travel_mps))
             });
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
             // A student flagged outside may still walk in and scan again to pass.
@@ -109,18 +121,23 @@ function createAttendanceRouter({ pool, redis, qr }) {
             const inserted = await pool.query(
                 `INSERT INTO attendance_log
                     (session_id, external_user_id, provider_used, risk_score, location_point, status, scanned_at,
-                     device_verified, is_shared_device, signature_verified, risk_reasons)
-                 VALUES ($1, $2, 'EMAIL_OTP', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9, $10, $11)
+                     device_verified, is_shared_device, signature_verified, risk_reasons, client_ip)
+                 VALUES ($1, $2, 'EMAIL_OTP', $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9, $10, $11,
+                    $12::inet)
                  ON CONFLICT (session_id, external_user_id) DO UPDATE
                     SET risk_score = EXCLUDED.risk_score, location_point = EXCLUDED.location_point,
                         status = EXCLUDED.status, scanned_at = EXCLUDED.scanned_at, created_at = NOW(),
                         device_verified = EXCLUDED.device_verified, is_shared_device = EXCLUDED.is_shared_device,
-                        signature_verified = EXCLUDED.signature_verified, risk_reasons = EXCLUDED.risk_reasons
+                        signature_verified = EXCLUDED.signature_verified, risk_reasons = EXCLUDED.risk_reasons,
+                        client_ip = EXCLUDED.client_ip
                     WHERE attendance_log.status = 'FLAGGED' AND attendance_log.override_by IS NULL
                         AND EXCLUDED.status = 'PASSED'
                  RETURNING status`,
+                // client_ip: Network Context, recorded only until the campus Wi-Fi CIDR ranges are known.
+                // With TRUST_PROXY set it is the student's IP, not the proxy's. It is the IP at sync time:
+                // a scan saved offline is sent later, maybe from another network.
                 [sessionId, studentId, riskScore, longitude, latitude, status, session.scanned_at,
-                    login.deviceVerified, login.isSharedDevice, signatureVerified, reasons]
+                    login.deviceVerified, login.isSharedDevice, signatureVerified, reasons, req.ip ?? null]
             );
             if (inserted.rowCount === 0) {
                 const existing = await pool.query(

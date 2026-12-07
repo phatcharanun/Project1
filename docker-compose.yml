@@ -19,6 +19,7 @@ services:
       - ./Backend/migrations/003_device_fingerprint.sql:/docker-entrypoint-initdb.d/zz_003_device_fingerprint.sql
       - ./Backend/migrations/004_device_key.sql:/docker-entrypoint-initdb.d/zz_004_device_key.sql
       - ./Backend/migrations/005_risk_and_student360.sql:/docker-entrypoint-initdb.d/zz_005_risk_and_student360.sql
+      - ./Backend/migrations/006_client_ip.sql:/docker-entrypoint-initdb.d/zz_006_client_ip.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

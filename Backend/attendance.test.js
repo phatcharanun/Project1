@@ -82,6 +82,15 @@ test('a fresh scan in an open session passes', async () => {
     assert.deepEqual(res.inserts[0][10], []);
 });
 
+test('a scan too far from another check-in of the student is FLAGGED for travel', async () => {
+    // 2 km away 2 minutes earlier: 60 km/h.
+    const res = await submit({ session: { ...openSession, travel_mps: 2000 / 120 } });
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body.reasons, ['TRAVEL']);
+    assert.equal(res.body.status, 'FLAGGED');
+    assert.equal(res.body.risk_score, 0.1);
+});
+
 test('a late sync is flagged, whether or not the session is still open', async () => {
     assert.equal((await submit({ body: { elapsed_ms: 121_000 } })).body.status, 'FLAGGED');
     assert.equal((await submit({ session: { ...openSession, active: false } })).body.status, 'FLAGGED');
@@ -132,6 +141,12 @@ test('copies the login device flags into the attendance log', async () => {
     assert.deepEqual(res.inserts[0].slice(7, 9), [false, true]);
 });
 
+test('records the IP the check-in came from, without scoring it', async () => {
+    const res = await submit();
+    assert.match(res.inserts[0][11], /^(::ffff:)?127\.0\.0\.1$/); // the test client connects from 127.0.0.1
+    assert.equal(res.body.status, 'PASSED');
+});
+
 test('a check-in passes only with a valid signature by the registered device key', async () => {
     const passed = await submit();
     assert.equal(passed.body.status, 'PASSED');
@@ -177,8 +192,8 @@ test('a check-in passes only with a fingerprint/face check near the scan time', 
 test('the risk score adds up every failed factor', async () => {
     const res = await submit({ session: { ...openSession, inside: false }, body: { qr_token: undefined } });
     assert.deepEqual(res.body.reasons, ['GEOFENCE', 'QR']);
-    assert.equal(res.body.risk_score, 0.6);
-    assert.deepEqual(res.inserts[0].slice(2, 3), [0.6]);
+    assert.equal(res.body.risk_score, 0.5);
+    assert.deepEqual(res.inserts[0].slice(2, 3), [0.5]);
 });
 
 test('needs an OTP login for the same student', async () => {
