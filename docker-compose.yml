@@ -46,6 +46,7 @@ services:
       STUDENT_EMAIL_DOMAIN: ${STUDENT_EMAIL_DOMAIN:-cdti.ac.th}
       OTP_PEPPER: ${OTP_PEPPER:-}
       QR_SECRET: ${QR_SECRET:?set QR_SECRET in .env (see .env.example)}
+      TEACHER_TOKENS: ${TEACHER_TOKENS:-}
       CAMPUS_CIDRS: ${CAMPUS_CIDRS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
