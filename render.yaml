@@ -33,6 +33,9 @@ services:
       # Dynamic QR token secret: the API refuses to start without it.
       - key: QR_SECRET
         generateValue: true
+      # Campus Wi-Fi public IP ranges (CIDR, comma-separated); empty = NETWORK factor not checked.
+      - key: CAMPUS_CIDRS
+        sync: false
       # Render's free plan blocks outbound ports 25, 465 and 587: use a provider
       # that accepts another port (e.g. 2525) or a paid plan.
       - key: SMTP_HOST

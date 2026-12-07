@@ -1,10 +1,10 @@
 // Risk Scoring & Geofence Module: other modules use only what is exported here.
 const { createQrTokens } = require('./qr-token');
 const {
-    scoreScan, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH, GPS_TOLERANCE_M
+    scoreScan, createNetworkCheck, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH, GPS_TOLERANCE_M
 } = require('./score');
 
 module.exports = {
-    createQrTokens, scoreScan, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH,
+    createQrTokens, scoreScan, createNetworkCheck, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH,
     GPS_TOLERANCE_M
 };

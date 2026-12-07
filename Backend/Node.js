@@ -100,7 +100,7 @@ function createApp(pool, auth) {
 
     if (auth) {
         app.use('/api/auth', createAuthRouter({ pool, ...auth }));
-        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis, qr: auth.qr }));
+        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis, qr: auth.qr, network: auth.network }));
     }
 
     app.use('/api', (req, res) => {
@@ -139,7 +139,7 @@ if (require.main === module) {
     const redis = require('./redis');
     const { createMailer } = require('./mailer');
     const { createStudent360, createAttendanceOutbox } = require('./student360');
-    const { createQrTokens } = require('./risk');
+    const { createQrTokens, createNetworkCheck } = require('./risk');
     const port = Number(process.env.PORT || 3000);
     const student360 = createStudent360(process.env);
     const app = createApp(pool, {
@@ -147,7 +147,8 @@ if (require.main === module) {
         sendMail: createMailer(process.env),
         config: createAuthConfig(process.env),
         student360,
-        qr: createQrTokens(process.env.QR_SECRET)
+        qr: createQrTokens(process.env.QR_SECRET),
+        network: createNetworkCheck(process.env.CAMPUS_CIDRS)
     });
     // Number of proxies in front of the app (Vercel rewrite, Render), so req.ip is the student's own IP
     // and the per-IP OTP limit does not count every student as the proxy. Unset: no proxy (Docker locally).

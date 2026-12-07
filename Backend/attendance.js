@@ -10,6 +10,8 @@ const MAX_ELAPSED_MS = 7 * 24 * 60 * 60 * 1000;
 const SYNC_WINDOW_HOURS = 24;
 // Other check-ins compared for impossible travel; farther apart in time, 50 km/h reaches anywhere near campus.
 const TRAVEL_WINDOW_HOURS = 12;
+// A later scan may replace an earlier result only with a better one: REJECTED < FLAGGED < PASSED.
+const RANK = { REJECTED: 0, FLAGGED: 1, PASSED: 2 };
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
@@ -30,7 +32,7 @@ function verifyScan(signingKey, body) {
         Buffer.from(body.signature, 'base64url'));
 }
 
-function createAttendanceRouter({ pool, redis, qr }) {
+function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
     const router = express.Router();
 
     // elapsed_ms is the age of the scan on the student's own clock, so a wrong device clock does not matter.
@@ -100,8 +102,10 @@ function createAttendanceRouter({ pool, redis, qr }) {
             // LIVE_MAX_ELAPSED_MS; check at server time instead once GPS is fast enough on real phones.
             const scannedAtMs = session.scanned_at.getTime();
             const { riskScore, status, reasons } = scoreScan({
-                GEOFENCE: session.inside,
                 QR: qr.verify(sessionId, req.body.qr_token, scannedAtMs),
+                GEOFENCE: session.inside,
+                // IP at sync time: a scan saved offline may arrive from another network (TIME flags it anyway).
+                NETWORK: network(req.ip),
                 BIOMETRIC: biometricNear(login.biometricAt, scannedAtMs),
                 DEVICE_KEY: signatureVerified,
                 TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS,
@@ -110,7 +114,8 @@ function createAttendanceRouter({ pool, redis, qr }) {
             });
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
             // A student flagged outside may still walk in and scan again to pass.
-            const canUpgrade = session.existing_status === 'FLAGGED' && status === 'PASSED';
+            const canUpgrade = session.existing_status in RANK && session.existing_status !== 'PASSED'
+                && RANK[status] > RANK[session.existing_status];
             if (session.existing_status && !canUpgrade) {
                 return res.json({ status: session.existing_status, course_id: session.course_id, duplicate: true });
             }
@@ -130,11 +135,11 @@ function createAttendanceRouter({ pool, redis, qr }) {
                         device_verified = EXCLUDED.device_verified, is_shared_device = EXCLUDED.is_shared_device,
                         signature_verified = EXCLUDED.signature_verified, risk_reasons = EXCLUDED.risk_reasons,
                         client_ip = EXCLUDED.client_ip
-                    WHERE attendance_log.status = 'FLAGGED' AND attendance_log.override_by IS NULL
-                        AND EXCLUDED.status = 'PASSED'
+                    WHERE attendance_log.override_by IS NULL
+                        AND ((attendance_log.status = 'FLAGGED' AND EXCLUDED.status = 'PASSED')
+                            OR (attendance_log.status = 'REJECTED' AND EXCLUDED.status <> 'REJECTED'))
                  RETURNING status`,
-                // client_ip: Network Context, recorded only until the campus Wi-Fi CIDR ranges are known.
-                // With TRUST_PROXY set it is the student's IP, not the proxy's. It is the IP at sync time:
+                // client_ip: Network Context, kept for review. With TRUST_PROXY set it is the student's IP, not the proxy's. It is the IP at sync time:
                 // a scan saved offline is sent later, maybe from another network.
                 [sessionId, studentId, riskScore, longitude, latitude, status, session.scanned_at,
                     login.deviceVerified, login.isSharedDevice, signatureVerified, reasons, req.ip ?? null]

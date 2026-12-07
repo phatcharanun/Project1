@@ -1,8 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { scoreScan, biometricNear, travelPossible, WEIGHTS } = require('./index');
+const { scoreScan, createNetworkCheck, biometricNear, travelPossible, WEIGHTS } = require('./index');
 
-const allPassed = { GEOFENCE: true, QR: true, BIOMETRIC: true, DEVICE_KEY: true, TIME: true, TRAVEL: true };
+const allPassed = {
+    QR: true, GEOFENCE: true, NETWORK: true, BIOMETRIC: true, DEVICE_KEY: true, TIME: true, TRAVEL: true
+};
 
 test('weights add up to 1', () => {
     assert.equal(Math.round(Object.values(WEIGHTS).reduce((a, b) => a + b, 0) * 100), 100);
@@ -12,12 +14,39 @@ test('every factor passed gives PASSED with risk 0', () => {
     assert.deepEqual(scoreScan(allPassed), { riskScore: 0, status: 'PASSED', reasons: [] });
 });
 
+test('an invalid Dynamic QR is REJECTED whatever the other factors say', () => {
+    assert.deepEqual(scoreScan({ ...allPassed, QR: false }), { riskScore: 1, status: 'REJECTED', reasons: ['QR'] });
+    assert.equal(scoreScan({}).status, 'REJECTED');
+});
+
 test('each failed factor adds its weight and flags the check-in', () => {
-    assert.deepEqual(scoreScan({ ...allPassed, QR: false, BIOMETRIC: false }),
-        { riskScore: 0.45, status: 'FLAGGED', reasons: ['QR', 'BIOMETRIC'] });
-    assert.equal(scoreScan({}).riskScore, 1);
+    assert.deepEqual(scoreScan({ ...allPassed, GEOFENCE: false, BIOMETRIC: false }),
+        { riskScore: 0.55, status: 'FLAGGED', reasons: ['GEOFENCE', 'BIOMETRIC'] });
+    assert.equal(scoreScan({ QR: true }).riskScore, 1);
     // Only `true` counts as passed.
     assert.deepEqual(scoreScan({ ...allPassed, GEOFENCE: 1 }).reasons, ['GEOFENCE']);
+    for (const name of ['GEOFENCE', 'BIOMETRIC', 'DEVICE_KEY', 'TIME', 'TRAVEL']) {
+        assert.equal(scoreScan({ ...allPassed, [name]: false }).status, 'FLAGGED', name);
+    }
+});
+
+test('NETWORK alone raises the score but still passes; null means not checked', () => {
+    assert.deepEqual(scoreScan({ ...allPassed, NETWORK: false }),
+        { riskScore: 0.15, status: 'PASSED', reasons: ['NETWORK'] });
+    assert.equal(scoreScan({ ...allPassed, NETWORK: false, TIME: false }).status, 'FLAGGED');
+    assert.deepEqual(scoreScan({ ...allPassed, NETWORK: null }), { riskScore: 0, status: 'PASSED', reasons: [] });
+});
+
+test('campus network check matches CIDR ranges, IPv4-mapped IPv6 included', () => {
+    assert.equal(createNetworkCheck('')('10.1.2.3'), null);
+    assert.equal(createNetworkCheck(undefined)('10.1.2.3'), null);
+    const onCampus = createNetworkCheck('10.0.0.0/8, 203.0.113.0/24,2001:db8::/32');
+    assert.equal(onCampus('10.200.0.1'), true);
+    assert.equal(onCampus('::ffff:203.0.113.9'), true);
+    assert.equal(onCampus('2001:db8::1'), true);
+    assert.equal(onCampus('203.0.114.1'), false);
+    assert.equal(onCampus(undefined), false);
+    assert.throws(() => createNetworkCheck('not-an-ip/24'), /CAMPUS_CIDRS/);
 });
 
 test('biometric counts only within 5 minutes of the scan', () => {

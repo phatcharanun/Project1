@@ -7,7 +7,7 @@ Part of the CORE SYSTEM (Modular Monolith, Figure 2.1). Other modules import onl
 | `index.js` | Public interface of the module |
 | `qr-token.js` | Dynamic Anti-Replay QR token (TOTP-style HMAC) |
 | `qr-token.test.js` | Tests, run with `npm test` |
-| `score.js` | Multi-factor risk score and PASSED/FLAGGED for one check-in |
+| `score.js` | Multi-factor risk score and PASSED/FLAGGED/REJECTED for one check-in, campus network check |
 | `score.test.js` | Tests, run with `npm test` |
 | `qr-cli.js` | Demo teacher screen: QR page at http://127.0.0.1:4000 (`npm run qr`) |
 
@@ -27,12 +27,16 @@ qr.verify(sessionId, token, at);   // true / false at the scan time
 
 ## Risk score
 
-Each factor that fails adds its weight to `risk_score`; PASSED needs every factor, anything else is FLAGGED.
+1. `QR` is pass/fail: a missing or wrong Dynamic QR token is REJECTED (`risk_score` 1), nothing else is checked.
+2. Every other factor that fails adds its weight to `risk_score`.
+3. PASSED needs every factor except `NETWORK`: off the campus network alone (e.g. mobile data) still passes, with
+   `risk_score` 0.15. Any other failed factor is FLAGGED.
 
 | Factor | Weight | Passes when |
 |--------|--------|-------------|
-| `GEOFENCE` | 0.25 | The scan point is inside the session's area |
-| `QR` | 0.25 | The Dynamic QR token was valid at the scan time |
+| `QR` | pass/fail | The Dynamic QR token was valid at the scan time |
+| `GEOFENCE` | 0.35 | The scan point is inside the session's area |
+| `NETWORK` | 0.15 | The request comes from `CAMPUS_CIDRS`. Not checked (no reason, no weight) while `CAMPUS_CIDRS` is empty |
 | `BIOMETRIC` | 0.2 | A WebAuthn fingerprint/face check happened within 5 minutes of the scan |
 | `DEVICE_KEY` | 0.1 | The scan is signed by the student's registered device key |
 | `TIME` | 0.1 | The session is open now, the scan is inside its time and was sent within 2 minutes |
@@ -40,20 +44,24 @@ Each factor that fails adds its weight to `risk_score`; PASSED needs every facto
 
 ```js
 const { scoreScan } = require('./risk');
-scoreScan({ GEOFENCE: true, QR: false, BIOMETRIC: true, DEVICE_KEY: true, TIME: true, TRAVEL: true });
-// { riskScore: 0.25, status: 'FLAGGED', reasons: ['QR'] }
+const all = { QR: true, GEOFENCE: true, NETWORK: true, BIOMETRIC: true, DEVICE_KEY: true, TIME: true, TRAVEL: true };
+scoreScan({ ...all, QR: false });      // { riskScore: 1, status: 'REJECTED', reasons: ['QR'] }
+scoreScan({ ...all, GEOFENCE: false }); // { riskScore: 0.35, status: 'FLAGGED', reasons: ['GEOFENCE'] }
+scoreScan({ ...all, NETWORK: false });  // { riskScore: 0.15, status: 'PASSED', reasons: ['NETWORK'] }
 ```
 
 The weights are fixed for now (`shortcut:` in `score.js`); tune them once real check-in data exists.
 
 ## Wiring
 
-- `attendance.js` calls `qr.verify(session_id, qr_token, scanned_at)` and `scoreScan(...)`. A missing or wrong token
-  gives FLAGGED, not a refusal.
+- `attendance.js` calls `qr.verify(session_id, qr_token, scanned_at)`, `network(req.ip)` and `scoreScan(...)`.
+  A missing or wrong token is stored as REJECTED; a later scan may replace it with FLAGGED or PASSED.
+- `CAMPUS_CIDRS` (`.env`): campus Wi-Fi public IP ranges, comma-separated, e.g. `203.0.113.0/24`. Behind a proxy set
+  `TRUST_PROXY`, or every request has the proxy's IP.
 - `attendance_log.risk_score` holds the score and `attendance_log.risk_reasons` the failed factors (e.g. `{QR}`),
   so the teacher can see why a check-in was FLAGGED.
 - The phone puts `qr_token` in the signed message (`cams-scan-v2`), so a token swapped in later breaks the signature.
-- QR payload: `{"session_id":"<uuid>","token":"<16 chars>"}`. An old UUID-only QR still scans, but only to FLAGGED.
+- QR payload: `{"session_id":"<uuid>","token":"<16 chars>"}`. An old UUID-only QR is REJECTED.
 
 ## Demo QR (until the teacher screen exists)
 

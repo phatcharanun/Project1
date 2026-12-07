@@ -48,7 +48,7 @@ function signed(body, signWith, after) {
 
 async function submit({ session = openSession, body = {}, cookie = `cams_session=${token}`,
     login = { studentId, deviceVerified: true, isSharedDevice: false, biometricAt: Date.now() },
-    conflict = null, path = '/api/attendance', signWith = deviceKey.privateKey, after = {} } = {}) {
+    conflict = null, path = '/api/attendance', signWith = deviceKey.privateKey, after = {}, network } = {}) {
     const store = new Map([[`session:${hashToken(token)}`, JSON.stringify(login)]]);
     const inserts = [];
     const pool = {
@@ -62,7 +62,7 @@ async function submit({ session = openSession, body = {}, cookie = `cams_session
         }
     };
     const redis = { get: async key => store.get(key) ?? null, del: async key => store.delete(key) };
-    const server = createApp(pool, { redis, sendMail: async () => {}, config: createAuthConfig({}), qr }).listen(0);
+    const server = createApp(pool, { redis, sendMail: async () => {}, config: createAuthConfig({}), qr, network }).listen(0);
     servers.push(server);
     await new Promise(resolve => server.once('listening', resolve));
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -172,11 +172,11 @@ test('a check-in passes only with the Dynamic QR token shown at the scan time', 
     for (const body of [{ qr_token: undefined }, { qr_token: stale }, { qr_token: otherSession }, { qr_token: 42 }]) {
         const res = await submit({ body });
         assert.equal(res.status, 201);
-        assert.equal(res.body.status, 'FLAGGED', JSON.stringify(body));
+        assert.equal(res.body.status, 'REJECTED', JSON.stringify(body));
     }
-    // A token swapped in after signing breaks the device signature.
+    // A token changed after signing is no longer a valid token.
     const swapped = await submit({ after: { qr_token: qr.issue(scan.session_id).token.replace(/^./, c => c === 'A' ? 'B' : 'A') } });
-    assert.equal(swapped.body.status, 'FLAGGED');
+    assert.equal(swapped.body.status, 'REJECTED');
 });
 
 test('a check-in passes only with a fingerprint/face check near the scan time', async () => {
@@ -190,10 +190,26 @@ test('a check-in passes only with a fingerprint/face check near the scan time', 
 });
 
 test('the risk score adds up every failed factor', async () => {
-    const res = await submit({ session: { ...openSession, inside: false }, body: { qr_token: undefined } });
-    assert.deepEqual(res.body.reasons, ['GEOFENCE', 'QR']);
-    assert.equal(res.body.risk_score, 0.5);
-    assert.deepEqual(res.inserts[0].slice(2, 3), [0.5]);
+    const login = { studentId, deviceVerified: true, isSharedDevice: false };
+    const res = await submit({ session: { ...openSession, inside: false }, login });
+    assert.deepEqual(res.body.reasons, ['GEOFENCE', 'BIOMETRIC']);
+    assert.equal(res.body.risk_score, 0.55);
+    assert.deepEqual(res.inserts[0].slice(2, 3), [0.55]);
+});
+
+test('a REJECTED check-in may be replaced by a later FLAGGED or PASSED scan', async () => {
+    const rejected = { ...openSession, existing_status: 'REJECTED' };
+    assert.equal((await submit({ session: rejected, body: { qr_token: undefined } })).body.duplicate, true);
+    const flagged = await submit({ session: { ...rejected, inside: false } });
+    assert.equal(flagged.body.status, 'FLAGGED');
+    assert.equal(flagged.inserts.length, 1);
+});
+
+test('off the campus network adds the NETWORK weight but still passes', async () => {
+    const off = await submit({ network: () => false });
+    assert.deepEqual([off.body.status, off.body.reasons, off.body.risk_score], ['PASSED', ['NETWORK'], 0.15]);
+    const on = await submit({ network: ip => typeof ip === 'string' });
+    assert.deepEqual([on.body.status, on.body.reasons], ['PASSED', []]);
 });
 
 test('needs an OTP login for the same student', async () => {
