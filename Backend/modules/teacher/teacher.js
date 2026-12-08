@@ -35,7 +35,7 @@ function teacherFromToken(tokens, given) {
 // shortcut: courses come from the Student 360 mock schedule (one class a day, no weekday);
 // switch to the live teacher schedule API when Student 360 offers one.
 function loadCourses() {
-    return require('./student360/mock-data.json').active_schedule;
+    return require('../provider-bridge/mock-data.json').active_schedule;
 }
 
 function teacherCourses(teacherId, courses = loadCourses()) {
@@ -44,7 +44,7 @@ function teacherCourses(teacherId, courses = loadCourses()) {
 
 async function qrMessage(qr, sessionId) {
     const { token, expiresAt } = qr.issue(sessionId);
-    // Same payload Frontend/js/Geofence.js setGeofenceSessionFromQr reads.
+    // Same payload Frontend/student-pwa/js/Geofence.js setGeofenceSessionFromQr reads.
     const svg = await QRCode.toString(JSON.stringify({ session_id: sessionId, token }), { type: 'svg', margin: 2 });
     return { type: 'qr', svg, expires_at: expiresAt, step_ms: qr.stepMs };
 }
@@ -57,7 +57,7 @@ async function readAttendance(pool, sessionId) {
          ORDER BY (status = 'PASSED'), scanned_at DESC`,
         [sessionId]
     );
-    const names = new Map(require('./student360/mock-data.json').students
+    const names = new Map(require('../provider-bridge/mock-data.json').students
         .map(student => [student.student_id, `${student.first_name_th} ${student.last_name_th}`]));
     return rows.map(row => ({ ...row, risk_score: Number(row.risk_score), name: names.get(row.student_id) ?? null }));
 }

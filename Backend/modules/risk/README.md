@@ -68,7 +68,7 @@ The weights are fixed for now (`shortcut:` in `score.js`); tune them once real c
 ```powershell
 cd Backend
 npm run session -- CS101   # attendance_session from the Student 360 mock schedule, room polygon from geofence_config or node scripts/demo-session.js CS102
-npm run qr -- CS101        # QR page at http://127.0.0.1:4000 for the newest open CS101 session, new QR every 15 s or  node risk/qr-cli.js CS102 
+npm run qr -- CS101        # QR page at http://127.0.0.1:4000 for the newest open CS101 session, new QR every 15 s or  node modules/risk/qr-cli.js CS102 
 ```
 
 `npm run session -- <course_code> <lat> <lng> [radius_m]` uses a circle instead of the room polygon.

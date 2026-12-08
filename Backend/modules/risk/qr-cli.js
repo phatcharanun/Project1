@@ -11,7 +11,7 @@ const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9
 const PORT = 4000;
 
 try {
-    process.loadEnvFile(path.join(__dirname, '..', '..', '.env'));
+    process.loadEnvFile(path.join(__dirname, '..', '..', '..', '.env'));
 } catch {
     // No .env: QR_SECRET and DB settings must come from the shell.
 }
@@ -23,7 +23,7 @@ const qr = createQrTokens(process.env.QR_SECRET);
 
 // arg: a session_id, a course code (newest open session of it), or nothing (newest open session).
 async function findSession(arg) {
-    const pool = require('../database');
+    const pool = require('../../database');
     const byId = SESSION_ID_PATTERN.test(arg || '');
     try {
         const { rows } = await pool.query(
@@ -43,7 +43,7 @@ async function findSession(arg) {
 // Warns, never blocks: a session opened outside its class time (npm run session at another hour) still works.
 // shortcut: class times come from the Student 360 mock schedule; use getActiveSchedule() when the live API exists.
 function scheduleWarning(courseId, now = Date.now()) {
-    const { active_schedule: courses } = require('../student360/mock-data.json');
+    const { active_schedule: courses } = require('../provider-bridge/mock-data.json');
     const course = courses.find(c => c.course_code === courseId);
     if (!course) return `ไม่พบวิชา ${courseId} ในตารางเรียน`;
     const today = new Date(now + 7 * 3600_000).toISOString().slice(0, 10); // schedule times are Thai time
@@ -55,7 +55,7 @@ function scheduleWarning(courseId, now = Date.now()) {
 function serve(sessionId, label) {
     http.createServer(async (req, res) => {
         const { token, expiresAt } = qr.issue(sessionId);
-        // Same payload Frontend/js/Geofence.js setGeofenceSessionFromQr reads.
+        // Same payload Frontend/student-pwa/js/Geofence.js setGeofenceSessionFromQr reads.
         const payload = JSON.stringify({ session_id: sessionId, token });
         const svg = await QRCode.toString(payload, { type: 'svg', margin: 2 });
         const warning = scheduleWarning(label);

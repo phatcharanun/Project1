@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
-const { createApp } = require('./Node');
-const { createAuthConfig, hashToken } = require('./auth');
-const { createQrTokens } = require('./risk');
+const { createApp } = require('../../Node');
+const { createAuthConfig, hashToken } = require('../auth/auth');
+const { createQrTokens } = require('../risk');
 
 const studentId = '6610301000';
 const token = 'test-token';
@@ -20,7 +20,7 @@ const publicKey = deviceKey.publicKey.export({ format: 'der', type: 'spki' }).to
 const otherKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const qr = createQrTokens('test-qr-secret-that-is-at-least-32-bytes');
 
-// Signs like Frontend/js/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
+// Signs like Frontend/student-pwa/js/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
 function sign(body, key = deviceKey.privateKey) {
     const message = ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
         body.scanned_at, body.qr_token ?? ''].join('|');

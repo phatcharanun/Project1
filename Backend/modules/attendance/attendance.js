@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
-const { readSession, loadSigningKey } = require('./auth');
-const { scoreScan, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('./risk');
+const { readSession, loadSigningKey } = require('../auth/auth');
+const { scoreScan, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('../risk');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -15,7 +15,7 @@ const RANK = { REJECTED: 0, FLAGGED: 1, PASSED: 2 };
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
-// The exact text the device signs (Frontend/js/attendance.js scanMessage): change both together.
+// The exact text the device signs (Frontend/student-pwa/js/attendance.js scanMessage): change both together.
 function scanMessage(body) {
     return ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
         body.scanned_at, body.qr_token ?? ''].join('|');

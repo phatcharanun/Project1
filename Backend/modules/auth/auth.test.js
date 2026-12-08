@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
-const { createApp } = require('./Node');
+const { createApp } = require('../../Node');
 const { createAuthConfig } = require('./auth');
-const { createStudent360Mock } = require('./student360/mock');
+const { createStudent360Mock } = require('../provider-bridge/mock');
 
 const servers = [];
 

@@ -1,12 +1,12 @@
 const express = require('express');
 const path = require('node:path');
-const { createAuthRouter, createAuthConfig } = require('./auth');
-const { createAttendanceRouter } = require('./attendance');
-const { createTeacherRouter } = require('./teacher');
+const { createAuthRouter, createAuthConfig } = require('./modules/auth/auth');
+const { createAttendanceRouter } = require('./modules/attendance/attendance');
+const { createTeacherRouter } = require('./modules/teacher/teacher');
 
-const frontendPath = path.join(__dirname, '..', 'Frontend');
+const frontendPath = path.join(__dirname, '..', 'Frontend', 'student-pwa');
 // Teacher Dashboard: its own folder, served at /teacher/ on the same domain as the Student PWA.
-const teacherPath = path.join(__dirname, '..', 'Teacher');
+const teacherPath = path.join(__dirname, '..', 'Frontend', 'teacher-dashboard');
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createApp(pool, auth) {
@@ -148,9 +148,9 @@ if (require.main === module) {
     const pool = require('./database');
     const redis = require('./redis');
     const { createMailer } = require('./mailer');
-    const { createStudent360, createAttendanceOutbox } = require('./student360');
-    const { createQrTokens, createNetworkCheck } = require('./risk');
-    const { attachTeacherSocket, parseTeacherTokens } = require('./teacher');
+    const { createStudent360, createAttendanceOutbox } = require('./modules/provider-bridge');
+    const { createQrTokens, createNetworkCheck } = require('./modules/risk');
+    const { attachTeacherSocket, parseTeacherTokens } = require('./modules/teacher/teacher');
     const qr = createQrTokens(process.env.QR_SECRET);
     const teacherTokens = parseTeacherTokens(process.env.TEACHER_TOKENS);
     const port = Number(process.env.PORT || 3000);

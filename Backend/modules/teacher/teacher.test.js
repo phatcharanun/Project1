@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const { afterEach, test } = require('node:test');
 const WebSocket = require('ws');
-const { createApp } = require('./Node');
-const { createAuthConfig } = require('./auth');
-const { createQrTokens } = require('./risk');
+const { createApp } = require('../../Node');
+const { createAuthConfig } = require('../auth/auth');
+const { createQrTokens } = require('../risk');
 const { attachTeacherSocket, parseTeacherTokens } = require('./teacher');
 
 const qr = createQrTokens('test-qr-secret-that-is-at-least-32-bytes');

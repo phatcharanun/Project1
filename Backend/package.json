@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node Node.js",
     "test": "node --test",
-    "qr": "node risk/qr-cli.js",
+    "qr": "node modules/risk/qr-cli.js",
     "session": "node scripts/demo-session.js"
   },
   "dependencies": {

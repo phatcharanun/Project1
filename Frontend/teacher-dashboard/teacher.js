@@ -1,5 +1,5 @@
 // Teacher Classroom Dashboard: #/ (courses + timetable), #/class/<code> (Dynamic QR + live list),
-// #/members/<code> (members). Talks to /api/teacher (Backend/teacher.js).
+// #/members/<code> (members). Talks to /api/teacher (Backend/modules/teacher/teacher.js).
 const TOKEN_KEY = 'cams_teacher_token';
 const STATUS_TEXT = { PASSED: 'ผ่าน', FLAGGED: '⚠ ความเสี่ยงสูง', REJECTED: '✕ ไม่ผ่าน' };
 const REASON_TEXT = {
