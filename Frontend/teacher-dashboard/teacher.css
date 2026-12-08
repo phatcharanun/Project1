@@ -47,6 +47,7 @@ h2 { font-size: 1.1rem; margin: 0 0 8px; }
     width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 12px;
     background: none; border: 0; border-bottom: 1px solid #f3f4f6; text-align: left; font: inherit; cursor: pointer;
 }
+.course-list button > span:last-child { white-space: nowrap; flex-shrink: 0; }
 .course-list button:hover { background: #f3f4f6; }
 .course-list small { display: block; color: #6b7280; }
 .badge-open { color: #15803d; font-size: .8rem; }

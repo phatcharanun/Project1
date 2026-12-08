@@ -8,7 +8,8 @@ const REASON_TEXT = {
     TIME: 'สแกนนอกเวลา/ส่งช้า', TRAVEL: 'ตำแหน่งเปลี่ยนเร็วผิดปกติ'
 };
 const FIRST_HOUR = 8;
-const LAST_HOUR = 18;
+// Exclusive: one column per hour from FIRST_HOUR, so the last header is 18:00 (the 18:00-19:00 slot).
+const LAST_HOUR = 19;
 
 const $ = id => document.getElementById(id);
 let courses = [];

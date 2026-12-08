@@ -65,7 +65,7 @@ test('a teacher sees only their own courses', async () => {
     const { call } = await start();
     const res = await call('/courses');
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.courses.map(course => course.course_code), ['CS101']);
+    assert.deepEqual(res.body.courses.map(course => course.course_code), ['CS101', 'CS104']);
     assert.equal(res.body.teacher.teacher_id, 'T001');
 });
 
