@@ -1,9 +1,12 @@
 const express = require('express');
 const path = require('node:path');
-const { createAuthRouter, createAuthConfig } = require('./auth');
-const { createAttendanceRouter } = require('./attendance');
+const { createAuthRouter, createAuthConfig } = require('./modules/auth/auth');
+const { createAttendanceRouter } = require('./modules/attendance/attendance');
+const { createTeacherRouter } = require('./modules/teacher/teacher');
 
-const frontendPath = path.join(__dirname, '..', 'Frontend');
+const frontendPath = path.join(__dirname, '..', 'Frontend', 'student-pwa');
+// Teacher Dashboard: its own folder, served at /teacher/ on the same domain as the Student PWA.
+const teacherPath = path.join(__dirname, '..', 'Frontend', 'teacher-dashboard');
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createApp(pool, auth) {
@@ -100,12 +103,19 @@ function createApp(pool, auth) {
 
     if (auth) {
         app.use('/api/auth', createAuthRouter({ pool, ...auth }));
-        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis, qr: auth.qr }));
+        app.use('/api/attendance', createAttendanceRouter({ pool, redis: auth.redis, qr: auth.qr, network: auth.network }));
+        if (auth.teacherTokens) {
+            app.use('/api/teacher', createTeacherRouter({ pool, tokens: auth.teacherTokens, qr: auth.qr }));
+        }
     }
 
     app.use('/api', (req, res) => {
         res.status(404).json({ error: 'API_ROUTE_NOT_FOUND' });
     });
+
+    app.use('/teacher', express.static(teacherPath, {
+        setHeaders: res => res.setHeader('Cache-Control', 'no-cache')
+    }));
 
     app.use(express.static(frontendPath, {
         setHeaders: (res, filePath) => {
@@ -138,8 +148,11 @@ if (require.main === module) {
     const pool = require('./database');
     const redis = require('./redis');
     const { createMailer } = require('./mailer');
-    const { createStudent360, createAttendanceOutbox } = require('./student360');
-    const { createQrTokens } = require('./risk');
+    const { createStudent360, createAttendanceOutbox } = require('./modules/provider-bridge');
+    const { createQrTokens, createNetworkCheck } = require('./modules/risk');
+    const { attachTeacherSocket, parseTeacherTokens } = require('./modules/teacher/teacher');
+    const qr = createQrTokens(process.env.QR_SECRET);
+    const teacherTokens = parseTeacherTokens(process.env.TEACHER_TOKENS);
     const port = Number(process.env.PORT || 3000);
     const student360 = createStudent360(process.env);
     const app = createApp(pool, {
@@ -147,7 +160,9 @@ if (require.main === module) {
         sendMail: createMailer(process.env),
         config: createAuthConfig(process.env),
         student360,
-        qr: createQrTokens(process.env.QR_SECRET)
+        qr,
+        network: createNetworkCheck(process.env.CAMPUS_CIDRS),
+        teacherTokens
     });
     // Number of proxies in front of the app (Vercel rewrite, Render), so req.ip is the student's own IP
     // and the per-IP OTP limit does not count every student as the proxy. Unset: no proxy (Docker locally).
@@ -157,6 +172,8 @@ if (require.main === module) {
     const server = app.listen(port, '0.0.0.0', () => {
         console.log(`API and frontend listening on port ${port}`);
     });
+    attachTeacherSocket(server, { pool, tokens: teacherTokens, qr });
+    if (teacherTokens.size === 0) console.warn('TEACHER_TOKENS is empty: no teacher can log in to /teacher/');
 
     // Sends PASSED check-ins to Student 360 (API 3); a failed send is retried on the next tick.
     const outbox = createAttendanceOutbox({ pool, student360 });

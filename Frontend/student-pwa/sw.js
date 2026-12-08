@@ -48,8 +48,8 @@ self.addEventListener('fetch', event => {
 
     const url = new URL(event.request.url);
 
-    // 2. ไม่ดักจับหรือแคช API endpoints
-    if (url.pathname.startsWith('/api')) {
+    // 2. ไม่ดักจับหรือแคช API endpoints และหน้า Teacher Dashboard (/teacher/)
+    if (url.pathname.startsWith('/api') || url.pathname.startsWith('/teacher')) {
         return;
     }
 

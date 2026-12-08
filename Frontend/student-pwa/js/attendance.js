@@ -76,7 +76,7 @@ async function getDeviceKey() {
     return key;
 }
 
-// The exact text the server checks (Backend/attendance.js scanMessage): change both together.
+// The exact text the server checks (Backend/modules/attendance/attendance.js scanMessage): change both together.
 function scanMessage(scan) {
     return ['cams-scan-v2', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt,
         scan.qrToken ?? ''].join('|');
@@ -114,7 +114,7 @@ async function getPendingScans() {
     return (await getStudentScans()).filter(scan => scan.status === 'PENDING');
 }
 
-// Thai names for the server's risk factors (Backend/risk/score.js WEIGHTS): change both together.
+// Thai names for the server's risk factors (Backend/modules/risk/score.js WEIGHTS): change both together.
 const RISK_FACTOR_LABELS = {
     GEOFENCE: 'ตำแหน่ง',
     QR: 'QR',

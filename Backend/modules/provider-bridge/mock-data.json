@@ -23,6 +23,14 @@
             "total_students": 46
         },
         {
+            "course_code": "CS104",
+            "course_name": "Mathematics for Computer Science",
+            "section": "002",
+            "teacher": { "teacher_id": "T001", "name": "อาจารย์สมศรี การยาง" },
+            "schedule": { "start_time": "14:00", "end_time": "18:00", "room_name": "15310" },
+            "total_students": 35
+        },
+        {
             "course_code": "CS102",
             "course_name": "Data Structures",
             "section": "002",

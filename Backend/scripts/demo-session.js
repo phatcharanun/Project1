@@ -1,4 +1,4 @@
-// Demo only: turns the Student 360 mock schedule (student360/mock-data.json active_schedule) into an
+// Demo only: turns the Student 360 mock schedule (modules/provider-bridge/mock-data.json active_schedule) into an
 // attendance_session row, so a QR from `npm run qr` has a session to check in to.
 // Usage (from Backend/): npm run session -- <course_code> [<latitude> <longitude> [radius_m]]
 // shortcut: reads the mock schedule only; switch to student360.getActiveSchedule() when the live API exists.
@@ -14,7 +14,7 @@ process.env.DB_USER ??= process.env.POSTGRES_USER || 'cams_admin';
 process.env.DB_PASSWORD ??= process.env.POSTGRES_PASSWORD || 'cams_1234';
 process.env.DB_NAME ??= process.env.POSTGRES_DB || 'cams_db';
 
-const { active_schedule: courses } = require('../student360/mock-data.json');
+const { active_schedule: courses } = require('../modules/provider-bridge/mock-data.json');
 const [courseCode, ...coords] = process.argv.slice(2);
 const schedule = courses.find(course => course.course_code.toLowerCase() === (courseCode || '').toLowerCase());
 if (!schedule) {

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAMS Teacher Dashboard</title>
+    <link rel="stylesheet" href="teacher.css">
+</head>
+<body>
+    <header class="topbar">
+        <a href="#/" class="brand">CAMS · ผู้สอน</a>
+        <span id="teacher-name" class="who"></span>
+        <button id="logout" class="link" hidden>ออกจากระบบ</button>
+    </header>
+
+    <!-- Login: shortcut until Microsoft SSO (teacher token from TEACHER_TOKENS) -->
+    <main id="view-login" class="view" hidden>
+        <form id="login-form" class="card narrow">
+            <h1>เข้าสู่ระบบผู้สอน</h1>
+            <label for="token">รหัสเข้าใช้งานผู้สอน</label>
+            <input id="token" type="password" autocomplete="current-password" required minlength="16">
+            <button type="submit" class="btn">เข้าสู่ระบบ</button>
+            <p id="login-error" class="error" role="alert"></p>
+        </form>
+    </main>
+
+    <!-- Page 1: courses + timetable -->
+    <main id="view-home" class="view home" hidden>
+        <section>
+            <h1>รายวิชา</h1>
+            <ul id="course-list" class="card course-list"></ul>
+        </section>
+        <section>
+            <h1>ตารางสอน</h1>
+            <div class="card">
+                <p class="muted">วันนี้ <span id="today"></span> · กดคาบเรียนเพื่อเปิดเช็คชื่อ</p>
+                <div id="timetable" class="timetable"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Page 2: Dynamic QR + live check-ins -->
+    <main id="view-class" class="view class" hidden>
+        <section>
+            <h1 id="class-title"></h1>
+            <div id="qr" class="qr card" aria-live="polite"><p class="muted">กด Start Session เพื่อเปิดเช็คชื่อ</p></div>
+            <p id="qr-countdown" class="muted center"></p>
+            <div class="row">
+                <button id="start" class="btn">Start Session</button>
+                <button id="close" class="btn danger" disabled>Close Session</button>
+            </div>
+            <a id="members-link" class="btn secondary">ข้อมูลสมาชิก</a>
+            <p id="class-error" class="error" role="alert"></p>
+        </section>
+        <section>
+            <div class="card">
+                <h2>Time</h2>
+                <p id="clock" class="clock"></p>
+                <p id="clock-date" class="muted"></p>
+                <p id="session-state" class="muted"></p>
+            </div>
+            <div class="card">
+                <h2>สมาชิก <span id="live-count" class="muted"></span></h2>
+                <ul id="live-list" class="people" aria-live="polite"></ul>
+            </div>
+        </section>
+    </main>
+
+    <!-- Page 3: members -->
+    <main id="view-members" class="view" hidden>
+        <h1>ข้อมูลสมาชิก <span id="members-course" class="muted"></span></h1>
+        <div class="card">
+            <div class="members-head">
+                <h2>สมาชิก</h2>
+                <span>มา <strong id="count-present">0</strong></span>
+                <span>ขาด <strong id="count-absent">0</strong></span>
+            </div>
+            <ul id="members-list" class="people"></ul>
+            <p class="muted">"ขาด" = จำนวนนักศึกษาทั้งหมดของวิชา ลบผู้ที่เช็คชื่อแล้ว (ยังไม่มีรายชื่อทั้งห้องจาก Student 360)</p>
+        </div>
+        <a id="back-class" class="btn secondary">กลับไปหน้า QR</a>
+    </main>
+
+    <script src="teacher.js"></script>
+</body>
+</html>
