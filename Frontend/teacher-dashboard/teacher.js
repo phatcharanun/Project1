@@ -8,8 +8,8 @@ const REASON_TEXT = {
     TIME: 'สแกนนอกเวลา/ส่งช้า', TRAVEL: 'ตำแหน่งเปลี่ยนเร็วผิดปกติ'
 };
 const FIRST_HOUR = 8;
-// Exclusive: one column per hour from FIRST_HOUR, so the last header is 18:00 (the 18:00-19:00 slot).
-const LAST_HOUR = 19;
+// Exclusive: one column per hour from FIRST_HOUR, ending with the 17:00-18:00 slot.
+const LAST_HOUR = 18;
 
 const $ = id => document.getElementById(id);
 let courses = [];
@@ -68,25 +68,48 @@ function renderHome() {
 
     // One row for today: the schedule has no weekday yet.
     const hours = LAST_HOUR - FIRST_HOUR;
+    const halfHours = hours * 2;
     const grid = $('timetable');
-    grid.style.gridTemplateColumns = `80px repeat(${hours}, minmax(64px, 1fr))`;
-    grid.replaceChildren(el('div', { className: 'hour', textContent: 'เวลา' }),
+    grid.style.gridTemplateColumns = `80px repeat(${halfHours}, minmax(48px, 1fr))`;
+    grid.replaceChildren(el('div', { className: 'hour', textContent: 'Day/Time' }),
         ...Array.from({ length: hours }, (_, i) => el('div', {
-            className: 'hour', textContent: `${FIRST_HOUR + i}:00`
+            className: 'hour', style: 'grid-column: span 2',
+            textContent: `${FIRST_HOUR + i}:00-${FIRST_HOUR + i + 1}:00`
         })));
-    courses.forEach((course, index) => {
-        const toColumn = time => {
-            const [h, m] = time.split(':').map(Number);
-            return Math.min(Math.max(Math.round(h + m / 60) - FIRST_HOUR, 0), hours) + 2;
-        };
-        grid.append(
-            el('div', { className: 'day', textContent: index === 0 ? 'วันนี้' : '', style: `grid-row:${index + 2}` }),
-            el('button', {
-                type: 'button', className: 'slot',
-                style: `grid-row:${index + 2};grid-column:${toColumn(course.start_time)}/${toColumn(course.end_time)}`,
-                onclick: () => { location.hash = `#/class/${course.course_code}`; }
-            }, el('strong', { textContent: course.course_code }), el('br'),
-            `${course.room_name} (${course.start_time}-${course.end_time})`));
+    const rows = [];
+    const positionedCourses = courses.map(course => {
+        const [startHour, startMinute] = course.start_time.split(':').map(Number);
+        const [endHour, endMinute] = course.end_time.split(':').map(Number);
+        const start = startHour * 60 + startMinute;
+        const end = endHour * 60 + endMinute;
+        let rowIndex = rows.findIndex(row =>
+            row.every(interval => end <= interval.start || start >= interval.end));
+        if (rowIndex === -1) {
+            rowIndex = rows.length;
+            rows.push([]);
+        }
+        rows[rowIndex].push({ start, end });
+        return { course, rowIndex };
+    });
+    rows.forEach((_, rowIndex) => grid.append(
+        el('div', {
+            className: 'day',
+            textContent: rowIndex === 0 ? 'วันนี้' : '',
+            style: `grid-row:${rowIndex + 2};grid-column:1`
+        })
+    ));
+    const toColumn = time => {
+        const [h, m] = time.split(':').map(Number);
+        const halfHourOffset = Math.round((h - FIRST_HOUR) * 2 + m / 30);
+        return Math.min(Math.max(halfHourOffset, 0), halfHours) + 2;
+    };
+    positionedCourses.forEach(({ course, rowIndex }) => {
+        grid.append(el('button', {
+            type: 'button', className: 'slot',
+            style: `grid-row:${rowIndex + 2};grid-column:${toColumn(course.start_time)}/${toColumn(course.end_time)}`,
+            onclick: () => { location.hash = `#/class/${course.course_code}`; }
+        }, el('strong', { textContent: course.course_code }), el('br'),
+        `${course.room_name} (${course.start_time}-${course.end_time})`));
     });
 }
 

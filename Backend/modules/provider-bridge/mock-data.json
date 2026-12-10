@@ -27,7 +27,7 @@
             "course_name": "Mathematics for Computer Science",
             "section": "002",
             "teacher": { "teacher_id": "T001", "name": "อาจารย์สมศรี การยาง" },
-            "schedule": { "start_time": "14:00", "end_time": "18:00", "room_name": "15310" },
+            "schedule": { "start_time": "16:30", "end_time": "18:00", "room_name": "15310" },
             "total_students": 35
         },
         {

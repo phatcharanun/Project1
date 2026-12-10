@@ -41,7 +41,9 @@ h2 { font-size: 1.1rem; margin: 0 0 8px; }
 .row { display: flex; gap: 12px; }
 
 /* Page 1 */
-.home { display: grid; grid-template-columns: 280px 1fr; gap: 32px; }
+.view.home { max-width: 1800px; }
+.home { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; }
+.home > section { min-width: 0; }
 .course-list { list-style: none; padding: 8px; margin: 0; }
 .course-list button {
     width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 12px;
@@ -53,7 +55,7 @@ h2 { font-size: 1.1rem; margin: 0 0 8px; }
 .badge-open { color: #15803d; font-size: .8rem; }
 
 .timetable { display: grid; gap: 4px; overflow-x: auto; font-size: .85rem; }
-.timetable .hour { background: #4b5563; color: #fff; padding: 6px; text-align: center; }
+.timetable .hour { background: #4b5563; color: #fff; padding: 6px; text-align: center; white-space: nowrap; }
 .timetable .day { background: #9ca3af; color: #fff; padding: 6px; }
 .slot {
     background: #bfdbfe; border: 1px solid #93c5fd; border-radius: 4px; padding: 6px;
