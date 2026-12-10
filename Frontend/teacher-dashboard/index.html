@@ -4,7 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CAMS Teacher Dashboard</title>
-    <link rel="stylesheet" href="teacher.css">
+    <link rel="manifest" href="pwa/manifest.json">
+    <link rel="icon" type="image/png" href="pwa/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="pwa/icons/icon-192.png">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="stylesheet" href="CSS/teacher.css">
 </head>
 <body>
     <header class="topbar">
@@ -81,6 +85,14 @@
         <a id="back-class" class="btn secondary">กลับไปหน้า QR</a>
     </main>
 
-    <script src="teacher.js"></script>
+    <script src="js/teacher.js"></script>
+    <script>
+        // Installable as an app (home screen, full screen); sw.js caches nothing, see its header.
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(error => console.error('Service Worker:', error));
+            });
+        }
+    </script>
 </body>
 </html>
