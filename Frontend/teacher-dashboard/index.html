@@ -8,6 +8,8 @@
     <link rel="icon" type="image/png" href="pwa/icons/icon-192.png">
     <link rel="apple-touch-icon" href="pwa/icons/icon-192.png">
     <meta name="theme-color" content="#ffffff">
+    <!-- Phone browsers' auto dark mode turns the QR grey and unscannable: this page is light only. -->
+    <meta name="color-scheme" content="only light">
     <link rel="stylesheet" href="CSS/teacher.css">
 </head>
 <body>
@@ -23,6 +25,10 @@
             <h1>เข้าสู่ระบบผู้สอน</h1>
             <label for="token">รหัสเข้าใช้งานผู้สอน</label>
             <input id="token" type="password" autocomplete="current-password" required minlength="16">
+            <label class="password-toggle">
+                <input id="show-password" type="checkbox" aria-controls="token">
+                แสดงรหัสผ่าน
+            </label>
             <button type="submit" class="btn">เข้าสู่ระบบ</button>
             <p id="login-error" class="error" role="alert"></p>
         </form>

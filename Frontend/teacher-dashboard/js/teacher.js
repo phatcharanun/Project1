@@ -263,6 +263,9 @@ $('login-form').addEventListener('submit', async event => {
         show('login');
     }
 });
+$('show-password').addEventListener('change', () => {
+    $('token').type = $('show-password').checked ? 'text' : 'password';
+});
 $('logout').addEventListener('click', () => {
     sessionStorage.removeItem(TOKEN_KEY);
     courses = [];
