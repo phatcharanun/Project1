@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camera-gps-app-v32';
+const CACHE_NAME = 'camera-gps-app-v33';
 
 const APP_SHELL = [
     './',
@@ -12,7 +12,6 @@ const APP_SHELL = [
     './qr-code-scanner/index.js',
     './qr-code-scanner/scanner.css',
     './pwa/icons/icon1.svg',
-    './pwa/icons/icon2.svg',
     './pwa/icons/icon-192.png',
     './pwa/icons/icon-512.png',
     './js/auth.js',
