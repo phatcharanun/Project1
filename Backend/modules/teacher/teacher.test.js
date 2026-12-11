@@ -24,6 +24,19 @@ async function start({ active = true } = {}) {
         query: async (sql, params) => {
             queries.push({ sql, params });
             if (sql.includes('DISTINCT ON')) return { rows: [] };
+            if (sql.includes('JOIN attendance_session s ON')) {
+                return { rows: [
+                    { log_id: 'a', student_id: '6610301000', course_id: 'CS101', status: 'FLAGGED', risk_score: '0.35', reasons: ['GEOFENCE'], override_by: null, is_shared_device: true },
+                    { log_id: 'b', student_id: '6610301001', course_id: 'CS101', status: 'REJECTED', risk_score: '1.00', reasons: ['QR'], override_by: null, is_shared_device: false },
+                    { log_id: 'c', student_id: '6610301002', course_id: 'CS101', status: 'PASSED', risk_score: '0.35', reasons: ['GEOFENCE'], override_by: 'T001', is_shared_device: false }
+                ] };
+            }
+            if (sql.includes('UPDATE attendance_log l')) {
+                return { rows: params[0] === mine && params[3].includes('CS101') ? [{ log_id: mine, status: params[1], override_by: params[2] }] : [] };
+            }
+            if (sql.includes('GROUP BY s.session_id')) {
+                return { rows: params[0] === 'CS101' ? [{ session_id: mine, active: false, checked_in: 1 }] : [] };
+            }
             if (sql.includes('INSERT INTO attendance_session')) return { rows: [{ session_id: mine, closes_at: new Date() }] };
             if (sql.includes('FROM attendance_log')) {
                 return { rows: [{ student_id: '6610301000', status: 'FLAGGED', risk_score: '0.35', reasons: ['GEOFENCE'], scanned_at: new Date() }] };
@@ -67,6 +80,36 @@ test('a teacher sees only their own courses', async () => {
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.courses.map(course => course.course_code), ['CS101', 'CS104']);
     assert.equal(res.body.teacher.teacher_id, 'T001');
+});
+
+test('a teacher lists the sessions of their own course only', async () => {
+    const { call, queries } = await start();
+    const res = await call('/courses/CS101/sessions');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.sessions.map(session => session.session_id), [mine]);
+    assert.deepEqual(queries.at(-1).params, ['CS101']);
+    assert.equal((await call('/courses/CS102/sessions')).status, 404);
+    assert.equal((await call('/courses/CS101/sessions', { token: 'teacher-two-token-456' })).status, 404);
+});
+
+test('the anomaly list counts shared devices, QR failures and pending reviews', async () => {
+    const { call, queries } = await start();
+    const res = await call('/anomalies');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.summary, { total: 3, shared_device: 1, qr: 1, pending: 1 });
+    assert.equal(res.body.anomalies[0].email, '6610301000@cdti.ac.th');
+    assert.equal(res.body.anomalies[0].risk_score, 0.35);
+    assert.deepEqual(queries.at(-1).params, [['CS101', 'CS104']]);
+});
+
+test('a teacher reviews a check-in of their own course to PASSED or REJECTED only', async () => {
+    const { call } = await start();
+    const ok = await call(`/attendance/${mine}/review`, { method: 'POST', body: { status: 'PASSED' } });
+    assert.deepEqual([ok.status, ok.body.status, ok.body.override_by], [200, 'PASSED', 'T001']);
+    assert.equal((await call(`/attendance/${mine}/review`, { method: 'POST', body: { status: 'FLAGGED' } })).status, 400);
+    assert.equal((await call('/attendance/not-a-uuid/review', { method: 'POST', body: { status: 'PASSED' } })).status, 400);
+    const other = await call(`/attendance/${mine}/review`, { method: 'POST', body: { status: 'PASSED' }, token: 'teacher-two-token-456' });
+    assert.equal(other.status, 404);
 });
 
 test('a teacher opens a session only for their own course', async () => {

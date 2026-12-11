@@ -57,12 +57,51 @@ async function readAttendance(pool, sessionId) {
          ORDER BY (status = 'PASSED'), scanned_at DESC`,
         [sessionId]
     );
-    const names = new Map(require('../provider-bridge/mock-data.json').students
-        .map(student => [student.student_id, `${student.first_name_th} ${student.last_name_th}`]));
+    const names = studentNames();
     return rows.map(row => ({ ...row, risk_score: Number(row.risk_score), name: names.get(row.student_id) ?? null }));
 }
 
-function createTeacherRouter({ pool, tokens, qr, courses = loadCourses }) {
+// shortcut: names from the Student 360 mock; use Student 360 API 1 per student once it is live.
+function studentNames() {
+    return new Map(require('../provider-bridge/mock-data.json').students
+        .map(student => [student.student_id, `${student.first_name_th} ${student.last_name_th}`]));
+}
+
+// Anomaly review page: a check-in is an anomaly when it was not PASSED by the risk engine (FLAGGED/REJECTED,
+// or PASSED later by a teacher) or came from a phone shared with another student.
+const ANOMALY_LIMIT = 200;
+async function readAnomalies(pool, courseCodes, emailDomain) {
+    const { rows } = await pool.query(
+        `SELECT l.log_id, l.external_user_id AS student_id, s.course_id, l.status, l.risk_score,
+                COALESCE(l.risk_reasons, '{}') AS reasons, l.scanned_at, l.override_by,
+                COALESCE(l.is_shared_device, FALSE) AS is_shared_device
+         FROM attendance_log l
+         JOIN attendance_session s ON s.session_id = l.session_id
+         WHERE s.course_id = ANY($1::text[])
+            AND (l.status <> 'PASSED' OR l.override_by IS NOT NULL OR l.is_shared_device)
+         ORDER BY l.scanned_at DESC
+         LIMIT ${ANOMALY_LIMIT}`,
+        [courseCodes]
+    );
+    const names = studentNames();
+    const anomalies = rows.map(row => ({
+        ...row, risk_score: Number(row.risk_score), name: names.get(row.student_id) ?? null,
+        email: `${row.student_id}@${emailDomain}`
+    }));
+    return {
+        anomalies,
+        summary: {
+            total: anomalies.length,
+            shared_device: anomalies.filter(row => row.is_shared_device).length,
+            qr: anomalies.filter(row => row.reasons.includes('QR')).length,
+            pending: anomalies.filter(row => row.status === 'FLAGGED' && !row.override_by).length
+        }
+    };
+}
+
+function createTeacherRouter({
+    pool, tokens, qr, courses = loadCourses, emailDomain = process.env.STUDENT_EMAIL_DOMAIN || 'cdti.ac.th'
+}) {
     const router = express.Router();
 
     router.use((req, res, next) => {
@@ -155,6 +194,64 @@ function createTeacherRouter({ pool, tokens, qr, courses = loadCourses }) {
             );
             if (!rows[0]) return res.status(503).json({ error: 'GEOFENCE_NOT_CONFIGURED' });
             return res.status(201).json({ session_id: rows[0].session_id, closes_at: rows[0].closes_at });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Past and open sessions of one course, newest first, so the members page still finds a closed session's
+    // check-ins after a reload. A closed session nobody checked in to is left out (opened by mistake).
+    router.get('/courses/:code/sessions', async (req, res, next) => {
+        if (!teacherCourses(req.teacherId, courses()).some(c => c.course_code === req.params.code)) {
+            return res.status(404).json({ error: 'COURSE_NOT_FOUND' });
+        }
+        try {
+            const { rows } = await pool.query(
+                `SELECT s.session_id, lower(s.valid_time_range) AS opens_at, upper(s.valid_time_range) AS closes_at,
+                        s.valid_time_range @> NOW() AS active, COUNT(l.session_id)::int AS checked_in
+                 FROM attendance_session s
+                 LEFT JOIN attendance_log l ON l.session_id = s.session_id
+                 WHERE s.course_id = $1
+                 GROUP BY s.session_id
+                 HAVING COUNT(l.session_id) > 0 OR s.valid_time_range @> NOW()
+                 ORDER BY lower(s.valid_time_range) DESC
+                 LIMIT 50`,
+                [req.params.code]
+            );
+            return res.json({ sessions: rows });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Anomalies across this teacher's courses, newest first.
+    router.get('/anomalies', async (req, res, next) => {
+        try {
+            const codes = teacherCourses(req.teacherId, courses()).map(course => course.course_code);
+            return res.json(await readAnomalies(pool, codes, emailDomain));
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Teacher decision on a FLAGGED or REJECTED check-in: PASSED or REJECTED, recorded in override_by.
+    // A PASSED check-in is final: it may already be sent to Student 360, which has no undo.
+    router.post('/attendance/:logId/review', async (req, res, next) => {
+        const { status } = req.body || {};
+        if (!sessionIdPattern.test(req.params.logId)) return res.status(400).json({ error: 'INVALID_LOG_ID' });
+        if (status !== 'PASSED' && status !== 'REJECTED') return res.status(400).json({ error: 'INVALID_STATUS' });
+        try {
+            const codes = teacherCourses(req.teacherId, courses()).map(course => course.course_code);
+            const { rows } = await pool.query(
+                `UPDATE attendance_log l SET status = $2, override_by = $3, reviewed_at = NOW()
+                 FROM attendance_session s
+                 WHERE l.log_id = $1::uuid AND s.session_id = l.session_id AND s.course_id = ANY($4::text[])
+                    AND l.status <> 'PASSED'
+                 RETURNING l.log_id, l.status, l.override_by`,
+                [req.params.logId, status, req.teacherId, codes]
+            );
+            if (!rows[0]) return res.status(404).json({ error: 'CHECK_IN_NOT_REVIEWABLE' });
+            return res.json(rows[0]);
         } catch (error) {
             return next(error);
         }

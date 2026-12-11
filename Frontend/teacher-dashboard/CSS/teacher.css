@@ -87,7 +87,42 @@ h2 { font-size: 1.1rem; margin: 0 0 8px; }
 /* Page 3 */
 .members-head { display: flex; gap: 24px; align-items: baseline; }
 .members-head h2 { margin-right: auto; }
+.session-pick { display: flex; align-items: center; gap: 8px; color: #4b5563; }
+.session-pick select { padding: 6px 8px; font: inherit; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; }
+.members-head { flex-wrap: wrap; }
+
+/* Page 4: anomaly review */
+.nav { color: #2563eb; text-decoration: none; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
+.stat { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; text-align: center; }
+.stat span { display: block; font-weight: 700; font-size: 1.1rem; }
+.stat strong { display: block; font-size: 2.2rem; margin-top: 4px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.filter {
+    padding: 8px 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff;
+    font: inherit; cursor: pointer;
+}
+.filter[aria-pressed="true"] { background: #111827; color: #fff; border-color: #111827; }
+.filter:focus-visible, .review-table button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.table-wrap { overflow-x: auto; padding: 0; }
+.review-table { width: 100%; border-collapse: collapse; min-width: 760px; }
+.review-table th, .review-table td { padding: 12px; border-bottom: 1px solid #f3f4f6; text-align: left; vertical-align: middle; }
+.review-table th { color: #4b5563; font-size: .9rem; }
+.review-table .meta { color: #6b7280; font-size: .8rem; }
+.student { display: flex; align-items: center; gap: 10px; }
+.avatar {
+    width: 36px; height: 36px; border-radius: 50%; background: #e5e7eb; color: #374151;
+    display: grid; place-items: center; font-weight: 700; flex-shrink: 0;
+}
+.review-actions { display: flex; gap: 6px; }
+.review-actions button {
+    padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; font: inherit; cursor: pointer;
+    white-space: nowrap;
+}
+.review-actions .approve { border-color: #16a34a; color: #166534; }
+.review-actions .reject { border-color: #dc2626; color: #991b1b; }
 
 @media (max-width: 800px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
     .home, .class { grid-template-columns: 1fr; }
 }

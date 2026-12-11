@@ -161,6 +161,27 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
         }
     });
 
+    // Notifications: the teacher's decisions on this student's FLAGGED/REJECTED check-ins, newest first.
+    // The teacher's id (override_by) is not sent to the student.
+    router.get('/reviews', async (req, res, next) => {
+        try {
+            const login = await readSession(redis, req);
+            if (!login) return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            const { rows } = await pool.query(
+                `SELECT l.log_id, l.session_id, s.course_id, l.status, l.scanned_at, l.reviewed_at
+                 FROM attendance_log l
+                 JOIN attendance_session s ON s.session_id = l.session_id
+                 WHERE l.external_user_id = $1 AND l.override_by IS NOT NULL
+                 ORDER BY COALESCE(l.reviewed_at, l.created_at) DESC
+                 LIMIT 50`,
+                [login.studentId]
+            );
+            return res.json({ reviews: rows });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
     return router;
 }
 

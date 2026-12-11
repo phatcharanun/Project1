@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camera-gps-app-v33';
+const CACHE_NAME = 'camera-gps-app-v34';
 
 const APP_SHELL = [
     './',

@@ -15,6 +15,7 @@ function openNotificationsPage() {
     document.body.classList.remove('profile-page');
     document.body.classList.add('notifications-page');
     document.querySelector('.app-header h1').textContent = 'การแจ้งเตือน';
+    syncAttendance(); // Fetches the teacher's latest decisions and clears the unread dot.
 }
 
 function closeNotificationsPage() {

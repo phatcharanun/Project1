@@ -21,6 +21,7 @@ services:
       - ./Backend/migrations/005_risk_and_student360.sql:/docker-entrypoint-initdb.d/zz_005_risk_and_student360.sql
       - ./Backend/migrations/006_client_ip.sql:/docker-entrypoint-initdb.d/zz_006_client_ip.sql
       - ./Backend/migrations/007_timezone_bangkok.sql:/docker-entrypoint-initdb.d/zz_007_timezone_bangkok.sql
+      - ./Backend/migrations/008_teacher_review.sql:/docker-entrypoint-initdb.d/zz_008_teacher_review.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

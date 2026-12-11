@@ -46,6 +46,23 @@
             "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15311" },
             "total_students": 45
         }
+        ,
+        {
+            "course_code": "CS105",
+            "course_name": "Data Structures",
+            "section": "004",
+            "teacher": { "teacher_id": "T004", "name": "อาจารย์ชายสี่ หมี่เกี๊ยว" },
+            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15310" },
+            "total_students": 30
+        },
+        {
+            "course_code": "CS106",
+            "course_name": "AI and Machine Learning",
+            "section": "001",
+            "teacher": { "teacher_id": "T004", "name": "อาจารย์ชายสี่ หมี่เกี๊ยว" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15311" },
+            "total_students": 45
+        }
         
     ]
 }

@@ -15,6 +15,7 @@
 <body>
     <header class="topbar">
         <a href="#/" class="brand">CAMS · ผู้สอน</a>
+        <a id="review-link" href="#/review" class="nav" hidden>ตรวจสอบความผิดปกติ</a>
         <span id="teacher-name" class="who"></span>
         <button id="logout" class="link" hidden>ออกจากระบบ</button>
     </header>
@@ -82,6 +83,9 @@
         <div class="card">
             <div class="members-head">
                 <h2>สมาชิก</h2>
+                <label class="session-pick">รอบ
+                    <select id="members-session"></select>
+                </label>
                 <span>มา <strong id="count-present">0</strong></span>
                 <span>ขาด <strong id="count-absent">0</strong></span>
             </div>
@@ -89,6 +93,34 @@
             <p class="muted">"ขาด" = จำนวนนักศึกษาทั้งหมดของวิชา ลบผู้ที่เช็คชื่อแล้ว (ยังไม่มีรายชื่อทั้งห้องจาก Student 360)</p>
         </div>
         <a id="back-class" class="btn secondary">กลับไปหน้า QR</a>
+    </main>
+
+    <!-- Page 4: anomaly review -->
+    <main id="view-review" class="view" hidden>
+        <h1>ข้อมูลความผิดปกติของการเช็คชื่อ</h1>
+        <div class="stats">
+            <div class="stat"><span>ความผิดปกติ</span><strong id="stat-total">0</strong></div>
+            <div class="stat"><span>อุปกรณ์ซ้ำ</span><strong id="stat-shared">0</strong></div>
+            <div class="stat"><span>แคปจอ QR</span><strong id="stat-qr">0</strong></div>
+            <div class="stat"><span>รอการตรวจสอบ</span><strong id="stat-pending">0</strong></div>
+        </div>
+        <div class="filters" role="group" aria-label="กรองรายการ">
+            <button type="button" class="filter" data-filter="all" aria-pressed="true">ทั้งหมด</button>
+            <button type="button" class="filter" data-filter="pending" aria-pressed="false">รอตรวจสอบ</button>
+            <button type="button" class="filter" data-filter="shared" aria-pressed="false">อุปกรณ์ซ้ำ</button>
+            <button type="button" class="filter" data-filter="location" aria-pressed="false">ตำแหน่งผิด</button>
+            <button type="button" class="filter" data-filter="qr" aria-pressed="false">แคปจอ QR</button>
+        </div>
+        <div class="card table-wrap">
+            <table class="review-table">
+                <thead>
+                    <tr><th>เวลา</th><th>นักเรียน</th><th>ประเภท</th><th>Risk</th><th>สถานะ</th><th>แก้ไขข้อมูล</th></tr>
+                </thead>
+                <tbody id="review-rows"></tbody>
+            </table>
+            <p id="review-empty" class="muted center" hidden>ไม่มีรายการ</p>
+        </div>
+        <p id="review-error" class="error" role="alert"></p>
     </main>
 
     <script src="js/teacher.js"></script>

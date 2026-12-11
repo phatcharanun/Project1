@@ -96,7 +96,8 @@
 
             <section id="notifications" class="notification-section" aria-labelledby="notifications-title">
                 <h2 id="notifications-title">การแจ้งเตือน</h2>
-                <p>ยังไม่มีการแจ้งเตือน</p>
+                <ul id="notification-list" class="notification-list"></ul>
+                <p id="notification-empty">ยังไม่มีการแจ้งเตือน</p>
             </section>
 
             <section id="biometrics" class="biometrics-section" aria-labelledby="biometrics-title">
@@ -135,7 +136,7 @@
             <a href="#home" aria-label="หน้าหลัก" class="nav-item nav-active" onclick="closeAppPage(); return false;">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
             </a>
-            <a href="#notifications" aria-label="การแจ้งเตือน" class="nav-item" onclick="openNotificationsPage(); return false;">
+            <a href="#notifications" id="nav-notifications" aria-label="การแจ้งเตือน" class="nav-item" onclick="openNotificationsPage(); return false;">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg>
             </a>
             <a href="#profile" aria-label="ข้อมูลส่วนตัว" class="nav-item" onclick="openProfilePage(); return false;">

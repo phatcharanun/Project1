@@ -231,3 +231,24 @@ test('logout ends the session', async () => {
     assert.equal(res.status, 200);
     assert.equal(res.store.size, 0);
 });
+
+test('a student sees only their own teacher reviews, without the teacher id', async () => {
+    const store = new Map([[`session:${hashToken(token)}`, JSON.stringify({ studentId, deviceVerified: true, isSharedDevice: false })]]);
+    const queries = [];
+    const pool = {
+        query: async (sql, params) => {
+            queries.push(params);
+            return { rows: [{ log_id: 'l1', session_id: scan.session_id, course_id: 'CS101', status: 'PASSED' }] };
+        }
+    };
+    const redis = { get: async key => store.get(key) ?? null, del: async () => {} };
+    const server = createApp(pool, { redis, sendMail: async () => {}, config: createAuthConfig({}), qr }).listen(0);
+    servers.push(server);
+    await new Promise(resolve => server.once('listening', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/api/attendance/reviews`;
+    const ok = await fetch(url, { headers: { cookie: `cams_session=${token}` } });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).reviews[0].status, 'PASSED');
+    assert.deepEqual(queries, [[studentId]]);
+    assert.equal((await fetch(url)).status, 401);
+});

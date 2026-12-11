@@ -175,11 +175,73 @@ async function recordAttendance(sessionId, qrToken, scannedAt, latitude, longitu
     setAttendanceStatus(message);
 }
 
+// ---------- Notifications: the teacher's decision on a FLAGGED/REJECTED check-in ----------
+const REVIEWS_KEY = 'cams_reviews_';
+const REVIEWS_SEEN_KEY = 'cams_reviews_seen_';
+const REVIEW_TEXT = { PASSED: 'อาจารย์อนุมัติการเช็คชื่อแล้ว', REJECTED: 'อาจารย์ตัดสินว่าการเช็คชื่อไม่ผ่าน' };
+
+// Kept in localStorage per student, so the list still shows offline.
+function storedReviews(studentId) {
+    try {
+        return JSON.parse(localStorage.getItem(REVIEWS_KEY + studentId)) ?? [];
+    } catch {
+        return [];
+    }
+}
+
+async function loadTeacherReviews() {
+    const studentId = biometricAuth.getStudentId();
+    if (!navigator.onLine || !studentId || attendanceProblem === 'LOGIN') return;
+    let reviews;
+    try {
+        const response = await fetch('/api/attendance/reviews', { signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS) });
+        if (!response.ok) return;
+        reviews = (await response.json()).reviews;
+    } catch {
+        return;
+    }
+    localStorage.setItem(REVIEWS_KEY + studentId, JSON.stringify(reviews));
+    // The history on this phone still says "รอตรวจสอบ": show the teacher's decision there too.
+    const decided = new Map(reviews.map(review => [review.session_id, review.status]));
+    for (const scan of await getStudentScans()) {
+        const status = decided.get(scan.sessionId);
+        if (status && scan.status !== status && scan.status !== 'PENDING') {
+            scan.status = status;
+            await withScans('readwrite', store => store.put(scan));
+        }
+    }
+}
+
+function renderNotifications() {
+    const studentId = biometricAuth.getStudentId();
+    const reviews = studentId ? storedReviews(studentId) : [];
+    document.getElementById('notification-empty').hidden = reviews.length > 0;
+    document.getElementById('notification-list').replaceChildren(...reviews.map(review => {
+        const row = document.createElement('li');
+        row.dataset.status = review.status;
+        const title = document.createElement('strong');
+        title.textContent = `${review.course_id} · ${REVIEW_TEXT[review.status] ?? review.status}`;
+        const detail = document.createElement('small');
+        const when = value => new Date(value).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+        detail.textContent = `เช็คชื่อ ${when(review.scanned_at)}`
+            + (review.reviewed_at ? ` · ตรวจเมื่อ ${when(review.reviewed_at)}` : '');
+        row.append(title, detail);
+        return row;
+    }));
+    const newest = reviews[0]?.reviewed_at ?? '';
+    const seen = localStorage.getItem(REVIEWS_SEEN_KEY + studentId) ?? '';
+    const onPage = document.body.classList.contains('notifications-page');
+    if (onPage && newest) localStorage.setItem(REVIEWS_SEEN_KEY + studentId, newest);
+    document.getElementById('nav-notifications').classList.toggle('has-unread', !onPage && newest > seen);
+}
+
 // Runs are chained, so a scan added during a run is picked up by the next one and never sent twice at once.
 function syncAttendance() {
     attendanceSync = attendanceSync
         .then(sendPendingScans)
+        .then(loadTeacherReviews)
         .then(renderAttendance)
+        .then(renderNotifications)
         .catch(error => console.error('[Attendance] Sync failed:', error));
     return attendanceSync;
 }
