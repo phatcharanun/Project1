@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
+const { audit } = require('../admin/admin');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // How often the dashboard gets the check-in list over the socket.
@@ -182,17 +183,19 @@ function createTeacherRouter({
             const classEnd = Date.parse(`${today}T${course.schedule.end_time}:00+07:00`);
             const untilEnd = Math.round((classEnd - Date.now()) / 60_000);
             const length = minutes ?? Math.max(untilEnd, 5);
-            // shortcut: every room uses the geofence_config polygon; add a per-room polygon table when the
-            // institute gives the room coordinates.
+            // The course's own polygon set on the admin page (course_geofence), else the default geofence_config.
             const { rows } = await pool.query(
                 `INSERT INTO attendance_session (course_id, geofence_polygon, valid_time_range, qr_secret_seed)
-                 SELECT $1, geofence_polygon, tstzrange(NOW(), NOW() + $2::int * INTERVAL '1 minute'), 'unused'
+                 SELECT $1, COALESCE((SELECT geofence_polygon FROM course_geofence WHERE course_code = $1), geofence_polygon),
+                    tstzrange(NOW(), NOW() + $2::int * INTERVAL '1 minute'), 'unused'
                  FROM geofence_config WHERE config_id = 1
                  RETURNING session_id, upper(valid_time_range) AS closes_at`,
                 // qr_secret_seed is NOT NULL but unused: QR tokens come from QR_SECRET (risk/qr-token.js).
                 [courseCode, length]
             );
             if (!rows[0]) return res.status(503).json({ error: 'GEOFENCE_NOT_CONFIGURED' });
+            await audit(pool, { actor: req.teacherId, role: 'teacher', action: 'SESSION_OPEN', target: courseCode,
+                detail: { session_id: rows[0].session_id, minutes: length } });
             return res.status(201).json({ session_id: rows[0].session_id, closes_at: rows[0].closes_at });
         } catch (error) {
             return next(error);
@@ -251,6 +254,8 @@ function createTeacherRouter({
                 [req.params.logId, status, req.teacherId, codes]
             );
             if (!rows[0]) return res.status(404).json({ error: 'CHECK_IN_NOT_REVIEWABLE' });
+            await audit(pool, { actor: req.teacherId, role: 'teacher', action: 'CHECKIN_REVIEW', target: req.params.logId,
+                detail: { status } });
             return res.json(rows[0]);
         } catch (error) {
             return next(error);
@@ -272,11 +277,15 @@ function createTeacherRouter({
         try {
             const session = await ownedSession(req, res);
             if (!session) return undefined;
-            await pool.query(
+            const closed = await pool.query(
                 `UPDATE attendance_session SET valid_time_range = tstzrange(lower(valid_time_range), NOW())
                  WHERE session_id = $1::uuid AND valid_time_range @> NOW()`,
                 [session.session_id]
             );
+            if (closed.rowCount > 0) {
+                await audit(pool, { actor: req.teacherId, role: 'teacher', action: 'SESSION_CLOSE', target: session.course_id,
+                    detail: { session_id: session.session_id } });
+            }
             return res.json({ session_id: session.session_id, closed: true });
         } catch (error) {
             return next(error);

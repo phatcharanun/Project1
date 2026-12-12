@@ -3,6 +3,7 @@ const path = require('node:path');
 const { createAuthRouter, createAuthConfig } = require('./modules/auth/auth');
 const { createAttendanceRouter } = require('./modules/attendance/attendance');
 const { createTeacherRouter } = require('./modules/teacher/teacher');
+const { createAdminRouter, parseAdminEmails } = require('./modules/admin/admin');
 
 const frontendPath = path.join(__dirname, '..', 'Frontend', 'student-pwa');
 // Teacher Dashboard: its own folder, served at /teacher/ on the same domain as the Student PWA.
@@ -107,6 +108,11 @@ function createApp(pool, auth) {
         if (auth.teacherTokens) {
             app.use('/api/teacher', createTeacherRouter({ pool, tokens: auth.teacherTokens, qr: auth.qr }));
         }
+        if (auth.adminEmails) {
+            app.use('/api/admin', createAdminRouter({
+                pool, redis: auth.redis, sendMail: auth.sendMail, adminEmails: auth.adminEmails
+            }));
+        }
     }
 
     app.use('/api', (req, res) => {
@@ -153,6 +159,7 @@ if (require.main === module) {
     const { attachTeacherSocket, parseTeacherTokens } = require('./modules/teacher/teacher');
     const qr = createQrTokens(process.env.QR_SECRET);
     const teacherTokens = parseTeacherTokens(process.env.TEACHER_TOKENS);
+    const adminEmails = parseAdminEmails(process.env.ADMIN_EMAILS);
     const port = Number(process.env.PORT || 3000);
     const student360 = createStudent360(process.env);
     const app = createApp(pool, {
@@ -162,7 +169,8 @@ if (require.main === module) {
         student360,
         qr,
         network: createNetworkCheck(process.env.CAMPUS_CIDRS),
-        teacherTokens
+        teacherTokens,
+        adminEmails
     });
     // Number of proxies in front of the app (Vercel rewrite, Render), so req.ip is the student's own IP
     // and the per-IP OTP limit does not count every student as the proxy. Unset: no proxy (Docker locally).
@@ -174,6 +182,7 @@ if (require.main === module) {
     });
     attachTeacherSocket(server, { pool, tokens: teacherTokens, qr });
     if (teacherTokens.size === 0) console.warn('TEACHER_TOKENS is empty: no teacher can log in to /teacher/');
+    if (adminEmails.size === 0) console.warn('ADMIN_EMAILS is empty: no admin can log in to /teacher/');
 
     // Sends PASSED check-ins to Student 360 (API 3); a failed send is retried on the next tick.
     const outbox = createAttendanceOutbox({ pool, student360 });

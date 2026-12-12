@@ -1,5 +1,6 @@
 // Teacher Classroom Dashboard: #/ (courses + timetable), #/class/<code> (Dynamic QR + live list),
 // #/members/<code> (members), #/review (anomaly review). Talks to /api/teacher (Backend/modules/teacher/teacher.js).
+// An admin login shows the #/admin/... pages instead (js/admin.js).
 const TOKEN_KEY = 'cams_teacher_token';
 const STATUS_TEXT = { PASSED: 'ผ่าน', FLAGGED: '⚠ ความเสี่ยงสูง', REJECTED: '✕ ไม่ผ่าน' };
 const REASON_TEXT = {
@@ -23,17 +24,19 @@ function el(tag, props = {}, ...children) {
     return node;
 }
 
-async function api(path, options = {}) {
-    const response = await fetch(`/api/teacher${path}`, {
+// role: 'teacher' (/api/teacher) or 'admin' (/api/admin), each with its own token.
+async function api(path, options = {}, role = 'teacher') {
+    const key = role === 'admin' ? ADMIN_TOKEN_KEY : TOKEN_KEY;
+    const response = await fetch(`/api/${role}${path}`, {
         ...options,
         headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY)}`
+            authorization: `Bearer ${sessionStorage.getItem(key)}`
         }
     });
     const body = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-        sessionStorage.removeItem(TOKEN_KEY);
+    if (response.status === 401 && sessionStorage.getItem(key)) {
+        sessionStorage.removeItem(key);
         route();
     }
     if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
@@ -42,8 +45,13 @@ async function api(path, options = {}) {
 
 function show(view) {
     document.querySelectorAll('.view').forEach(node => { node.hidden = node.id !== `view-${view}`; });
+    const admin = view.startsWith('admin');
     $('logout').hidden = view === 'login';
-    $('review-link').hidden = view === 'login';
+    $('review-link').hidden = view === 'login' || admin;
+    $('admin-nav').hidden = !admin;
+    $('brand').textContent = admin ? 'CAMS · ผู้ดูแลระบบ' : 'CAMS · ผู้สอน';
+    $('brand').href = admin ? '#/admin/geofence' : '#/';
+    if (view === 'login') $('teacher-name').textContent = '';
 }
 
 const timeText = value => new Date(value).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
@@ -320,6 +328,11 @@ document.querySelectorAll('.filter').forEach(button => button.addEventListener('
 
 // ---------- Router ----------
 async function route() {
+    if (sessionStorage.getItem(ADMIN_TOKEN_KEY)) {
+        closeSocket();
+        await renderAdmin(location.hash.split('/')[2]);
+        return;
+    }
     if (!sessionStorage.getItem(TOKEN_KEY)) {
         closeSocket();
         show('login');
@@ -365,7 +378,9 @@ $('login-form').addEventListener('submit', async event => {
 $('show-password').addEventListener('change', () => {
     $('token').type = $('show-password').checked ? 'text' : 'password';
 });
-$('logout').addEventListener('click', () => {
+$('logout').addEventListener('click', async () => {
+    if (sessionStorage.getItem(ADMIN_TOKEN_KEY)) await api('/logout', { method: 'POST' }, 'admin').catch(() => {});
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
     courses = [];
     location.hash = '#/';

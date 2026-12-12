@@ -39,6 +39,9 @@ services:
       # Teacher Dashboard login (T001=token,...); set by hand, never committed.
       - key: TEACHER_TOKENS
         sync: false
+      # Admin pages login: emails allowed to get an Email OTP (comma-separated).
+      - key: ADMIN_EMAILS
+        sync: false
       # Render's free plan blocks outbound ports 25, 465 and 587: use a provider
       # that accepts another port (e.g. 2525) or a paid plan.
       - key: SMTP_HOST

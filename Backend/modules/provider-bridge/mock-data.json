@@ -19,7 +19,7 @@
             "course_name": "Computer Programming",
             "section": "001",
             "teacher": { "teacher_id": "T001", "name": "อาจารย์สมศรี การยาง" },
-            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15309" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15312" },
             "total_students": 46
         },
         {
@@ -27,7 +27,7 @@
             "course_name": "Mathematics for Computer Science",
             "section": "002",
             "teacher": { "teacher_id": "T001", "name": "อาจารย์สมศรี การยาง" },
-            "schedule": { "start_time": "16:30", "end_time": "18:00", "room_name": "15310" },
+            "schedule": { "start_time": "16:30", "end_time": "18:00", "room_name": "15312" },
             "total_students": 35
         },
         {
@@ -35,7 +35,7 @@
             "course_name": "Data Structures",
             "section": "002",
             "teacher": { "teacher_id": "T002", "name": "อาจารย์สมชาย รื่นรมณ์" },
-            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15310" },
+            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15309" },
             "total_students": 30
         },
         {
@@ -43,7 +43,7 @@
             "course_name": "AI and Machine Learning",
             "section": "003",
             "teacher": { "teacher_id": "T003", "name": "อาจารย์มนตรี ศรีสวัสดิ์" },
-            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15311" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15303" },
             "total_students": 45
         }
         ,
@@ -52,7 +52,7 @@
             "course_name": "Data Structures",
             "section": "004",
             "teacher": { "teacher_id": "T004", "name": "อาจารย์ชายสี่ หมี่เกี๊ยว" },
-            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15310" },
+            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "15309" },
             "total_students": 30
         },
         {
@@ -60,7 +60,7 @@
             "course_name": "AI and Machine Learning",
             "section": "001",
             "teacher": { "teacher_id": "T004", "name": "อาจารย์ชายสี่ หมี่เกี๊ยว" },
-            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15311" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15303" },
             "total_students": 45
         }
         

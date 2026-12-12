@@ -14,14 +14,24 @@
 </head>
 <body>
     <header class="topbar">
-        <a href="#/" class="brand">CAMS · ผู้สอน</a>
+        <a href="#/" id="brand" class="brand">CAMS · ผู้สอน</a>
         <a id="review-link" href="#/review" class="nav" hidden>ตรวจสอบความผิดปกติ</a>
+        <nav id="admin-nav" class="admin-nav" aria-label="เมนูผู้ดูแลระบบ" hidden>
+            <a href="#/admin/geofence" data-page="geofence">ขอบเขตห้องเรียน</a>
+            <a href="#/admin/risk" data-page="risk">เกณฑ์ความเสี่ยง</a>
+            <a href="#/admin/devices" data-page="devices">รีเซ็ตอุปกรณ์</a>
+            <a href="#/admin/audit" data-page="audit">Audit Log</a>
+        </nav>
         <span id="teacher-name" class="who"></span>
         <button id="logout" class="link" hidden>ออกจากระบบ</button>
     </header>
 
-    <!-- Login: shortcut until Microsoft SSO (teacher token from TEACHER_TOKENS) -->
+    <!-- Login: shortcut until Microsoft SSO (teacher token from TEACHER_TOKENS, admin Email OTP to ADMIN_EMAILS) -->
     <main id="view-login" class="view" hidden>
+        <div class="filters role-switch" role="group" aria-label="เลือกประเภทผู้ใช้">
+            <button type="button" class="filter" data-role="teacher" aria-pressed="true">ผู้สอน</button>
+            <button type="button" class="filter" data-role="admin" aria-pressed="false">ผู้ดูแลระบบ</button>
+        </div>
         <form id="login-form" class="card narrow">
             <h1>เข้าสู่ระบบผู้สอน</h1>
             <label for="token">รหัสเข้าใช้งานผู้สอน</label>
@@ -32,6 +42,17 @@
             </label>
             <button type="submit" class="btn">เข้าสู่ระบบ</button>
             <p id="login-error" class="error" role="alert"></p>
+        </form>
+        <form id="admin-login-form" class="card narrow" hidden>
+            <h1>เข้าสู่ระบบผู้ดูแลระบบ</h1>
+            <label for="admin-email">อีเมลผู้ดูแลระบบ</label>
+            <input id="admin-email" type="email" autocomplete="email" required>
+            <button type="button" id="admin-otp-request" class="btn secondary-btn">ส่งรหัส OTP ไปที่อีเมล</button>
+            <label for="admin-otp">รหัส OTP 6 หลัก</label>
+            <input id="admin-otp" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required disabled>
+            <button type="submit" class="btn" id="admin-login" disabled>เข้าสู่ระบบ</button>
+            <p id="admin-login-info" class="muted" aria-live="polite"></p>
+            <p id="admin-login-error" class="error" role="alert"></p>
         </form>
     </main>
 
@@ -123,6 +144,84 @@
         <p id="review-error" class="error" role="alert"></p>
     </main>
 
+    <!-- Admin pages: geofence per course, risk weights, device reset, audit log -->
+    <main id="view-admin-geofence" class="view" hidden>
+        <h1>ขอบเขตพื้นที่ห้องเรียน (Geofence)</h1>
+        <div class="card">
+            <h2>วิธีกำหนดขอบเขต</h2>
+            <ol class="steps">
+                <li>เปิด <a href="https://geojson.io" target="_blank" rel="noopener noreferrer">geojson.io</a> ซูมไปที่ห้องเรียน แล้ววาดกรอบด้วยเครื่องมือ Polygon หรือ Rectangle</li>
+                <li>คัดลอก JSON ทั้งหมดจากแผงด้านขวา</li>
+                <li>กด "กำหนดขอบเขต" ที่รายวิชา แล้ววาง JSON ในช่อง จากนั้นกดบันทึก</li>
+            </ol>
+            <p class="muted">ขอบเขตใหม่ใช้กับรอบเช็คชื่อที่เปิดหลังบันทึก รอบที่เปิดอยู่แล้วใช้ขอบเขตเดิม · วิชาที่ไม่กำหนดใช้ขอบเขตเริ่มต้น <span id="geo-default"></span></p>
+        </div>
+        <div class="card table-wrap">
+            <table class="review-table">
+                <thead><tr><th>รายวิชา</th><th>ผู้สอน</th><th>ห้อง / เวลา</th><th>ขอบเขต</th><th>จัดการ</th></tr></thead>
+                <tbody id="geo-rows"></tbody>
+            </table>
+        </div>
+        <form id="geo-editor" class="card" hidden>
+            <h2>กำหนดขอบเขต <span id="geo-course"></span></h2>
+            <label for="geo-json">GeoJSON จาก geojson.io</label>
+            <textarea id="geo-json" rows="10" spellcheck="false" required placeholder='{"type":"FeatureCollection","features":[...]}'></textarea>
+            <div class="row">
+                <button type="submit" class="btn">บันทึกขอบเขต</button>
+                <button type="button" id="geo-cancel" class="btn secondary-btn">ยกเลิก</button>
+            </div>
+        </form>
+        <p id="geo-error" class="error" role="alert"></p>
+    </main>
+
+    <main id="view-admin-risk" class="view" hidden>
+        <h1>เกณฑ์คะแนนความเสี่ยง (Risk)</h1>
+        <form id="risk-form" class="card table-wrap">
+            <table class="review-table">
+                <thead><tr><th>เงื่อนไข</th><th>น้ำหนัก (0–1)</th><th>ผลต่อสถานะ</th><th>ค่าเริ่มต้น</th></tr></thead>
+                <tbody id="risk-rows"></tbody>
+            </table>
+            <div class="risk-foot">
+                <p class="muted">คะแนนความเสี่ยง = ผลรวมน้ำหนักของเงื่อนไขที่ไม่ผ่าน (รวมทุกข้อ <strong id="risk-sum">0</strong>) · QR ไม่ถูกต้อง = ไม่ผ่านทันที (1.00) ปรับไม่ได้ · มีผลกับการเช็คชื่อครั้งถัดไป</p>
+                <button type="submit" class="btn">บันทึกเกณฑ์</button>
+            </div>
+        </form>
+        <p id="risk-error" class="error" role="alert"></p>
+    </main>
+
+    <main id="view-admin-devices" class="view" hidden>
+        <h1>รีเซ็ตอุปกรณ์ของนักศึกษา</h1>
+        <form id="device-search" class="card search-row" role="search">
+            <label for="device-q">รหัสนักศึกษา</label>
+            <input id="device-q" inputmode="numeric" pattern="\d{0,10}" maxlength="10" placeholder="เช่น 6610301030">
+            <button type="submit" class="btn">ค้นหา</button>
+        </form>
+        <div class="card table-wrap">
+            <table class="review-table">
+                <thead><tr><th>นักศึกษา</th><th>อุปกรณ์ที่ผูกไว้</th><th>IP ล่าสุด</th><th>ลงทะเบียนเมื่อ</th><th>จัดการ</th></tr></thead>
+                <tbody id="device-rows"></tbody>
+            </table>
+            <p id="device-empty" class="muted center" hidden>ไม่พบอุปกรณ์ที่ลงทะเบียน</p>
+        </div>
+        <p class="muted">รีเซ็ตแล้ว นักศึกษาต้องเข้าสู่ระบบใหม่บนเครื่องใหม่เพื่อผูกอุปกรณ์ เครื่องเดิมที่ยังล็อกอินอยู่จะถูกตั้งสถานะความเสี่ยงสูงเมื่อเช็คชื่อ</p>
+        <p id="device-error" class="error" role="alert"></p>
+    </main>
+
+    <main id="view-admin-audit" class="view" hidden>
+        <h1>ประวัติการทำงานของระบบ (Audit Log)</h1>
+        <div class="filters" role="group" aria-label="กรองตามการกระทำ" id="audit-filters"></div>
+        <div class="card table-wrap">
+            <table class="review-table">
+                <thead><tr><th>เวลา</th><th>ผู้ทำ</th><th>การกระทำ</th><th>เป้าหมาย</th><th>รายละเอียด</th></tr></thead>
+                <tbody id="audit-rows"></tbody>
+            </table>
+            <p id="audit-empty" class="muted center" hidden>ไม่มีรายการ</p>
+        </div>
+        <p class="muted">แสดง 200 รายการล่าสุด</p>
+        <p id="audit-error" class="error" role="alert"></p>
+    </main>
+
+    <script src="js/admin.js"></script>
     <script src="js/teacher.js"></script>
     <script>
         // Installable as an app (home screen, full screen); sw.js caches nothing, see its header.

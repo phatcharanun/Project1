@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { readSession, loadSigningKey } = require('../auth/auth');
-const { scoreScan, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('../risk');
+const { scoreScan, loadRiskConfig, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('../risk');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -111,7 +111,7 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
                 TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS,
                 // NULL (no other check-in nearby in time) becomes 0 and passes.
                 TRAVEL: travelPossible(Number(session.travel_mps))
-            });
+            }, await loadRiskConfig(pool));
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
             // A student flagged outside may still walk in and scan again to pass.
             const canUpgrade = session.existing_status in RANK && session.existing_status !== 'PASSED'

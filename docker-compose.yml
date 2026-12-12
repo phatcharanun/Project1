@@ -22,6 +22,7 @@ services:
       - ./Backend/migrations/006_client_ip.sql:/docker-entrypoint-initdb.d/zz_006_client_ip.sql
       - ./Backend/migrations/007_timezone_bangkok.sql:/docker-entrypoint-initdb.d/zz_007_timezone_bangkok.sql
       - ./Backend/migrations/008_teacher_review.sql:/docker-entrypoint-initdb.d/zz_008_teacher_review.sql
+      - ./Backend/migrations/009_admin.sql:/docker-entrypoint-initdb.d/zz_009_admin.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -49,6 +50,7 @@ services:
       OTP_PEPPER: ${OTP_PEPPER:-}
       QR_SECRET: ${QR_SECRET:?set QR_SECRET in .env (see .env.example)}
       TEACHER_TOKENS: ${TEACHER_TOKENS:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       CAMPUS_CIDRS: ${CAMPUS_CIDRS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
