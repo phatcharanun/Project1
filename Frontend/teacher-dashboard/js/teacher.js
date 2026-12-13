@@ -1,5 +1,6 @@
 // Teacher Classroom Dashboard: #/ (courses + timetable), #/class/<code> (Dynamic QR + live list),
-// #/members/<code> (members). Talks to /api/teacher (Backend/modules/teacher/teacher.js).
+// #/members/<code> (members), #/review (anomaly review). Talks to /api/teacher (Backend/modules/teacher/teacher.js).
+// An admin login shows the #/admin/... pages instead (js/admin.js).
 const TOKEN_KEY = 'cams_teacher_token';
 const STATUS_TEXT = { PASSED: 'ผ่าน', FLAGGED: '⚠ ความเสี่ยงสูง', REJECTED: '✕ ไม่ผ่าน' };
 const REASON_TEXT = {
@@ -8,8 +9,8 @@ const REASON_TEXT = {
     TIME: 'สแกนนอกเวลา/ส่งช้า', TRAVEL: 'ตำแหน่งเปลี่ยนเร็วผิดปกติ'
 };
 const FIRST_HOUR = 8;
-// Exclusive: one column per hour from FIRST_HOUR, so the last header is 18:00 (the 18:00-19:00 slot).
-const LAST_HOUR = 19;
+// Exclusive: one column per hour from FIRST_HOUR, ending with the 17:00-18:00 slot.
+const LAST_HOUR = 18;
 
 const $ = id => document.getElementById(id);
 let courses = [];
@@ -23,17 +24,19 @@ function el(tag, props = {}, ...children) {
     return node;
 }
 
-async function api(path, options = {}) {
-    const response = await fetch(`/api/teacher${path}`, {
+// role: 'teacher' (/api/teacher) or 'admin' (/api/admin), each with its own token.
+async function api(path, options = {}, role = 'teacher') {
+    const key = role === 'admin' ? ADMIN_TOKEN_KEY : TOKEN_KEY;
+    const response = await fetch(`/api/${role}${path}`, {
         ...options,
         headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY)}`
+            authorization: `Bearer ${sessionStorage.getItem(key)}`
         }
     });
     const body = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-        sessionStorage.removeItem(TOKEN_KEY);
+    if (response.status === 401 && sessionStorage.getItem(key)) {
+        sessionStorage.removeItem(key);
         route();
     }
     if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
@@ -42,10 +45,19 @@ async function api(path, options = {}) {
 
 function show(view) {
     document.querySelectorAll('.view').forEach(node => { node.hidden = node.id !== `view-${view}`; });
+    const admin = view.startsWith('admin');
     $('logout').hidden = view === 'login';
+    $('review-link').hidden = view === 'login' || admin;
+    $('admin-nav').hidden = !admin;
+    $('brand').textContent = admin ? 'CAMS · ผู้ดูแลระบบ' : 'CAMS · ผู้สอน';
+    $('brand').href = admin ? '#/admin/geofence' : '#/';
+    if (view === 'login') $('teacher-name').textContent = '';
 }
 
 const timeText = value => new Date(value).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+// A scan saved offline and sent on a later day: say both days, so a late check-in is not read as today's.
+const lateText = row => row.synced_at && new Date(row.synced_at).toDateString() !== new Date(row.scanned_at).toDateString()
+    ? `ส่งย้อนหลัง ${new Date(row.synced_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}` : '';
 
 // ---------- Page 1 ----------
 async function loadCourses() {
@@ -68,25 +80,48 @@ function renderHome() {
 
     // One row for today: the schedule has no weekday yet.
     const hours = LAST_HOUR - FIRST_HOUR;
+    const halfHours = hours * 2;
     const grid = $('timetable');
-    grid.style.gridTemplateColumns = `80px repeat(${hours}, minmax(64px, 1fr))`;
-    grid.replaceChildren(el('div', { className: 'hour', textContent: 'เวลา' }),
+    grid.style.gridTemplateColumns = `80px repeat(${halfHours}, minmax(48px, 1fr))`;
+    grid.replaceChildren(el('div', { className: 'hour', textContent: 'Day/Time' }),
         ...Array.from({ length: hours }, (_, i) => el('div', {
-            className: 'hour', textContent: `${FIRST_HOUR + i}:00`
+            className: 'hour', style: 'grid-column: span 2',
+            textContent: `${FIRST_HOUR + i}:00-${FIRST_HOUR + i + 1}:00`
         })));
-    courses.forEach((course, index) => {
-        const toColumn = time => {
-            const [h, m] = time.split(':').map(Number);
-            return Math.min(Math.max(Math.round(h + m / 60) - FIRST_HOUR, 0), hours) + 2;
-        };
-        grid.append(
-            el('div', { className: 'day', textContent: index === 0 ? 'วันนี้' : '', style: `grid-row:${index + 2}` }),
-            el('button', {
-                type: 'button', className: 'slot',
-                style: `grid-row:${index + 2};grid-column:${toColumn(course.start_time)}/${toColumn(course.end_time)}`,
-                onclick: () => { location.hash = `#/class/${course.course_code}`; }
-            }, el('strong', { textContent: course.course_code }), el('br'),
-            `${course.room_name} (${course.start_time}-${course.end_time})`));
+    const rows = [];
+    const positionedCourses = courses.map(course => {
+        const [startHour, startMinute] = course.start_time.split(':').map(Number);
+        const [endHour, endMinute] = course.end_time.split(':').map(Number);
+        const start = startHour * 60 + startMinute;
+        const end = endHour * 60 + endMinute;
+        let rowIndex = rows.findIndex(row =>
+            row.every(interval => end <= interval.start || start >= interval.end));
+        if (rowIndex === -1) {
+            rowIndex = rows.length;
+            rows.push([]);
+        }
+        rows[rowIndex].push({ start, end });
+        return { course, rowIndex };
+    });
+    rows.forEach((_, rowIndex) => grid.append(
+        el('div', {
+            className: 'day',
+            textContent: rowIndex === 0 ? 'วันนี้' : '',
+            style: `grid-row:${rowIndex + 2};grid-column:1`
+        })
+    ));
+    const toColumn = time => {
+        const [h, m] = time.split(':').map(Number);
+        const halfHourOffset = Math.round((h - FIRST_HOUR) * 2 + m / 30);
+        return Math.min(Math.max(halfHourOffset, 0), halfHours) + 2;
+    };
+    positionedCourses.forEach(({ course, rowIndex }) => {
+        grid.append(el('button', {
+            type: 'button', className: 'slot',
+            style: `grid-row:${rowIndex + 2};grid-column:${toColumn(course.start_time)}/${toColumn(course.end_time)}`,
+            onclick: () => { location.hash = `#/class/${course.course_code}`; }
+        }, el('strong', { textContent: course.course_code }), el('br'),
+        `${course.room_name} (${course.start_time}-${course.end_time})`));
     });
 }
 
@@ -99,7 +134,7 @@ function personRow(person) {
             el('div', {
                 className: 'meta',
                 textContent: `${person.student_id} · ${timeText(person.scanned_at)} · risk ${person.risk_score.toFixed(2)}`
-                    + (reasons ? ` · ${reasons}` : '')
+                    + (reasons ? ` · ${reasons}` : '') + (lateText(person) ? ` · ${lateText(person)}` : '')
             })),
         el('span', { className: `status ${person.status}`, textContent: STATUS_TEXT[person.status] ?? person.status }));
 }
@@ -187,10 +222,32 @@ async function renderClass(course) {
 }
 
 // ---------- Page 3 ----------
+// One option per session: date, open-close time, check-in count.
+function sessionLabel(session) {
+    const day = new Date(session.opens_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+    const state = session.active ? ' · เปิดอยู่' : '';
+    return `${day} ${timeText(session.opens_at)}-${timeText(session.closes_at)} (${session.checked_in} คน)${state}`;
+}
+
 async function renderMembers(course) {
     $('members-course').textContent = `${course.course_code} ${course.course_name}`;
     $('back-class').href = `#/class/${course.course_code}`;
-    const id = sessionId ?? course.open_session_id;
+    const { sessions } = await api(`/courses/${encodeURIComponent(course.course_code)}/sessions`);
+    const picker = $('members-session');
+    picker.replaceChildren(...sessions.map(session => el('option', {
+        value: session.session_id, textContent: sessionLabel(session)
+    })));
+    picker.disabled = sessions.length === 0;
+    if (sessions.length === 0) picker.append(el('option', { textContent: 'ยังไม่มีรอบเช็คชื่อ' }));
+    // The session open on page 2, else the newest one anyone checked in to, else the newest.
+    const current = sessions.find(session => session.session_id === sessionId)
+        ?? sessions.find(session => session.checked_in > 0) ?? sessions[0];
+    if (current) picker.value = current.session_id;
+    picker.onchange = () => showMembers(course, picker.value).catch(error => alert(`โหลดข้อมูลไม่ได้: ${error.message}`));
+    await showMembers(course, current?.session_id);
+}
+
+async function showMembers(course, id) {
     const list = id ? (await api(`/sessions/${id}`)).attendance : [];
     const present = list.filter(person => person.status !== 'REJECTED').length;
     $('count-present').textContent = present;
@@ -199,8 +256,87 @@ async function renderMembers(course) {
     if (list.length === 0) $('members-list').append(el('li', { className: 'muted', textContent: 'ยังไม่มีผู้เช็คชื่อ' }));
 }
 
+// ---------- Page 4: anomaly review ----------
+let anomalies = [];
+let reviewFilter = 'all';
+const FILTERS = {
+    all: () => true,
+    pending: row => row.status === 'FLAGGED' && !row.override_by,
+    shared: row => row.is_shared_device,
+    location: row => row.reasons.includes('GEOFENCE') || row.reasons.includes('TRAVEL'),
+    qr: row => row.reasons.includes('QR')
+};
+
+function reviewRow(row) {
+    const date = new Date(row.scanned_at);
+    const types = [...row.reasons.map(reason => REASON_TEXT[reason] ?? reason),
+        ...(row.is_shared_device ? ['อุปกรณ์ใช้ร่วมกับนักเรียนคนอื่น'] : [])];
+    const name = row.name ?? row.student_id;
+    const reviewed = row.override_by ? el('div', { className: 'meta', textContent: `ตรวจแล้วโดย ${row.override_by}` }) : null;
+    // A PASSED check-in may already be sent to Student 360, so it cannot be changed back.
+    const actions = row.status === 'PASSED' ? el('span', { className: 'muted', textContent: '—' })
+        : el('div', { className: 'review-actions' },
+            el('button', { type: 'button', className: 'approve', textContent: 'อนุมัติ', onclick: () => review(row, 'PASSED') }),
+            row.status === 'REJECTED' ? null
+                : el('button', { type: 'button', className: 'reject', textContent: 'ไม่ผ่าน', onclick: () => review(row, 'REJECTED') }));
+    return el('tr', {},
+        el('td', {}, el('div', { textContent: timeText(date) }),
+            el('div', { className: 'meta', textContent: `${date.toLocaleDateString('th-TH')} · ${row.course_id}` }),
+            lateText(row) ? el('div', { className: 'meta', textContent: lateText(row) }) : null),
+        el('td', {}, el('div', { className: 'student' },
+            el('span', { className: 'avatar', textContent: name.slice(0, 1), ariaHidden: 'true' }),
+            el('span', {}, el('div', { textContent: name }),
+                el('div', { className: 'meta', textContent: `${row.email} · ${row.student_id}` })))),
+        el('td', { textContent: types.join(', ') || '—' }),
+        el('td', { textContent: row.risk_score.toFixed(2) }),
+        el('td', {}, el('span', { className: `status ${row.status}`, textContent: STATUS_TEXT[row.status] ?? row.status }), reviewed),
+        el('td', {}, actions));
+}
+
+function renderReviewRows() {
+    const rows = anomalies.filter(FILTERS[reviewFilter]);
+    $('review-rows').replaceChildren(...rows.map(reviewRow));
+    $('review-empty').hidden = rows.length > 0;
+    document.querySelectorAll('.filter').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.filter === reviewFilter));
+    });
+}
+
+async function renderReview() {
+    $('review-error').textContent = '';
+    const data = await api('/anomalies');
+    anomalies = data.anomalies;
+    $('stat-total').textContent = data.summary.total;
+    $('stat-shared').textContent = data.summary.shared_device;
+    $('stat-qr').textContent = data.summary.qr;
+    $('stat-pending').textContent = data.summary.pending;
+    renderReviewRows();
+}
+
+async function review(row, status) {
+    const name = row.name ?? row.student_id;
+    const text = status === 'PASSED' ? 'อนุมัติให้ผ่าน (เปลี่ยนกลับไม่ได้)' : 'ตัดสินว่าไม่ผ่าน';
+    if (!confirm(`${text}: ${name} วิชา ${row.course_id}?`)) return;
+    try {
+        await api(`/attendance/${row.log_id}/review`, { method: 'POST', body: JSON.stringify({ status }) });
+        await renderReview();
+    } catch (error) {
+        $('review-error').textContent = `บันทึกไม่ได้: ${error.message}`;
+    }
+}
+
+document.querySelectorAll('.filter').forEach(button => button.addEventListener('click', () => {
+    reviewFilter = button.dataset.filter;
+    renderReviewRows();
+}));
+
 // ---------- Router ----------
 async function route() {
+    if (sessionStorage.getItem(ADMIN_TOKEN_KEY)) {
+        closeSocket();
+        await renderAdmin(location.hash.split('/')[2]);
+        return;
+    }
     if (!sessionStorage.getItem(TOKEN_KEY)) {
         closeSocket();
         show('login');
@@ -214,6 +350,9 @@ async function route() {
         if (page === 'class' && course) {
             show('class');
             await renderClass(course);
+        } else if (page === 'review') {
+            show('review');
+            await renderReview();
         } else if (page === 'members' && course) {
             show('members');
             await renderMembers(course);
@@ -240,7 +379,12 @@ $('login-form').addEventListener('submit', async event => {
         show('login');
     }
 });
-$('logout').addEventListener('click', () => {
+$('show-password').addEventListener('change', () => {
+    $('token').type = $('show-password').checked ? 'text' : 'password';
+});
+$('logout').addEventListener('click', async () => {
+    if (sessionStorage.getItem(ADMIN_TOKEN_KEY)) await api('/logout', { method: 'POST' }, 'admin').catch(() => {});
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
     courses = [];
     location.hash = '#/';

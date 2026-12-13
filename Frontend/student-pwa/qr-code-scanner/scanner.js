@@ -111,6 +111,8 @@ class QRScannerCore {
             successText.textContent = QRConfig.messages.error;
             successText.classList.add('qr-error-text');
             dataText.textContent = message;
+            dataText.hidden = false; // May be hidden by the attendance details of an earlier scan.
+            document.getElementById('scan-details')?.setAttribute('hidden', '');
             container.style.display = 'flex';
         }
         if (this.onErrorCallback) this.onErrorCallback(message);

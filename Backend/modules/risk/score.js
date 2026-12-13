@@ -4,7 +4,7 @@ const net = require('node:net');
 // 1. QR (Dynamic QR anti-replay) is pass/fail: an invalid token is REJECTED, no score needed.
 // 2-4. Every other failed factor adds its weight to riskScore.
 // PASSED needs every factor except the SOFT ones; a soft factor alone only raises the score.
-// shortcut: fixed weights, tune them (or move to a score threshold) once real check-in data exists.
+// Defaults: an admin can change each weight and soft flag on the admin page (risk_config, loadRiskConfig).
 const WEIGHTS = {
     GEOFENCE: 0.35, // high: inside the session's area (ray-casting / PostGIS)
     NETWORK: 0.15, // medium: request from a campus network (CAMPUS_CIDRS)
@@ -56,14 +56,29 @@ function createNetworkCheck(cidrs) {
 
 // factors: { QR, GEOFENCE, NETWORK, BIOMETRIC, DEVICE_KEY, TIME, TRAVEL }, true = passed.
 // null = not checked (NETWORK before CAMPUS_CIDRS is set): neither a reason nor weight. Anything else fails.
-function scoreScan(factors) {
+// config: { weights, soft } from loadRiskConfig; the defaults when left out.
+function scoreScan(factors, { weights = WEIGHTS, soft = SOFT } = {}) {
     if (factors.QR !== true) return { riskScore: 1, status: 'REJECTED', reasons: ['QR'] };
-    const reasons = Object.keys(WEIGHTS).filter(name => factors[name] !== true && factors[name] !== null);
-    const riskScore = Math.round(reasons.reduce((sum, name) => sum + WEIGHTS[name], 0) * 100) / 100;
-    const status = reasons.every(name => SOFT.has(name)) ? 'PASSED' : 'FLAGGED';
+    const reasons = Object.keys(weights).filter(name => factors[name] !== true && factors[name] !== null);
+    const riskScore = Math.round(reasons.reduce((sum, name) => sum + weights[name], 0) * 100) / 100;
+    const status = reasons.every(name => soft.has(name)) ? 'PASSED' : 'FLAGGED';
     return { riskScore, status, reasons };
 }
 
+// Admin-set weights (risk_config) over the defaults; a factor with no row keeps its default.
+async function loadRiskConfig(pool) {
+    const { rows } = await pool.query('SELECT factor, weight, soft FROM risk_config');
+    const weights = { ...WEIGHTS };
+    const soft = new Set(SOFT);
+    for (const row of rows) {
+        if (!Object.hasOwn(WEIGHTS, row.factor)) continue;
+        weights[row.factor] = Number(row.weight);
+        if (row.soft) soft.add(row.factor);
+        else soft.delete(row.factor);
+    }
+    return { weights, soft };
+}
+
 module.exports = {
-    scoreScan, createNetworkCheck, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH, GPS_TOLERANCE_M
+    scoreScan, loadRiskConfig, SOFT, createNetworkCheck, biometricNear, travelPossible, WEIGHTS, BIOMETRIC_MAX_GAP_MS, TRAVEL_MAX_KMH, GPS_TOLERANCE_M
 };

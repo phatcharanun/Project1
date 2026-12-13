@@ -123,12 +123,36 @@ const RISK_FACTOR_LABELS = {
     TIME: 'เวลา'
 };
 
-// Trust Score = 100% minus the server's risk score; scans sent before the server returned it show the status only.
-function describeTrust(scan) {
-    if (!Number.isFinite(scan.riskScore)) return describeScan(scan);
+// Trust Score = 100% minus the server's risk score, with the factors that failed; null before the server scored it.
+function trustText(scan) {
+    if (!Number.isFinite(scan.riskScore)) return null;
     const trust = Math.round((1 - scan.riskScore) * 100);
     const failed = (scan.reasons ?? []).map(name => RISK_FACTOR_LABELS[name] ?? name);
-    return `${trust}% · ${describeScan(scan)}${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+    return `${trust}%${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+}
+
+function describeTrust(scan) {
+    const trust = trustText(scan);
+    return trust ? `${trust} · ${describeScan(scan)}` : describeScan(scan);
+}
+
+// Scan result card: an attendance QR shows the course and score instead of the raw QR text.
+// scan null: not an attendance QR, so the raw text and copy button stay.
+function showScanCard(scan) {
+    const container = document.getElementById('qr-result-container');
+    container.querySelectorAll('.qr-data-label, .qr-data-text, .qr-copy-button, .qr-open-link')
+        .forEach(element => { element.hidden = Boolean(scan); });
+    document.getElementById('scan-details').hidden = !scan;
+    if (!scan) return;
+    const course = scan.course;
+    const waiting = scan.status === 'PENDING' ? 'รอข้อมูลจากเซิร์ฟเวอร์' : '-';
+    document.getElementById('scan-course').textContent = course
+        ? [course.course_code, course.course_name].filter(Boolean).join(' ') : waiting;
+    document.getElementById('scan-room').textContent = course?.room_name ?? waiting;
+    document.getElementById('scan-teacher').textContent = course?.teacher_name ?? waiting;
+    const trust = document.getElementById('scan-trust');
+    trust.textContent = trustText(scan) ?? waiting;
+    trust.dataset.status = scan.status;
 }
 
 function describeScan(scan) {
@@ -173,13 +197,76 @@ async function recordAttendance(sessionId, qrToken, scannedAt, latitude, longitu
         ? 'บันทึกในเครื่องแล้ว จะส่งเมื่อเชื่อมต่อได้'
         : describeScan(saved);
     setAttendanceStatus(message);
+    showScanCard(saved);
+}
+
+// ---------- Notifications: the teacher's decision on a FLAGGED/REJECTED check-in ----------
+const REVIEWS_KEY = 'cams_reviews_';
+const REVIEWS_SEEN_KEY = 'cams_reviews_seen_';
+const REVIEW_TEXT = { PASSED: 'อาจารย์อนุมัติการเช็คชื่อแล้ว', REJECTED: 'อาจารย์ตัดสินว่าการเช็คชื่อไม่ผ่าน' };
+
+// Kept in localStorage per student, so the list still shows offline.
+function storedReviews(studentId) {
+    try {
+        return JSON.parse(localStorage.getItem(REVIEWS_KEY + studentId)) ?? [];
+    } catch {
+        return [];
+    }
+}
+
+async function loadTeacherReviews() {
+    const studentId = biometricAuth.getStudentId();
+    if (!navigator.onLine || !studentId || attendanceProblem === 'LOGIN') return;
+    let reviews;
+    try {
+        const response = await fetch('/api/attendance/reviews', { signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS) });
+        if (!response.ok) return;
+        reviews = (await response.json()).reviews;
+    } catch {
+        return;
+    }
+    localStorage.setItem(REVIEWS_KEY + studentId, JSON.stringify(reviews));
+    // The history on this phone still says "รอตรวจสอบ": show the teacher's decision there too.
+    const decided = new Map(reviews.map(review => [review.session_id, review.status]));
+    for (const scan of await getStudentScans()) {
+        const status = decided.get(scan.sessionId);
+        if (status && scan.status !== status && scan.status !== 'PENDING') {
+            scan.status = status;
+            await withScans('readwrite', store => store.put(scan));
+        }
+    }
+}
+
+function renderNotifications() {
+    const studentId = biometricAuth.getStudentId();
+    const reviews = studentId ? storedReviews(studentId) : [];
+    document.getElementById('notification-empty').hidden = reviews.length > 0;
+    document.getElementById('notification-list').replaceChildren(...reviews.map(review => {
+        const row = document.createElement('li');
+        row.dataset.status = review.status;
+        const title = document.createElement('strong');
+        title.textContent = `${review.course_id} · ${REVIEW_TEXT[review.status] ?? review.status}`;
+        const detail = document.createElement('small');
+        const when = value => new Date(value).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+        detail.textContent = `เช็คชื่อ ${when(review.scanned_at)}`
+            + (review.reviewed_at ? ` · ตรวจเมื่อ ${when(review.reviewed_at)}` : '');
+        row.append(title, detail);
+        return row;
+    }));
+    const newest = reviews[0]?.reviewed_at ?? '';
+    const seen = localStorage.getItem(REVIEWS_SEEN_KEY + studentId) ?? '';
+    const onPage = document.body.classList.contains('notifications-page');
+    if (onPage && newest) localStorage.setItem(REVIEWS_SEEN_KEY + studentId, newest);
+    document.getElementById('nav-notifications').classList.toggle('has-unread', !onPage && newest > seen);
 }
 
 // Runs are chained, so a scan added during a run is picked up by the next one and never sent twice at once.
 function syncAttendance() {
     attendanceSync = attendanceSync
         .then(sendPendingScans)
+        .then(loadTeacherReviews)
         .then(renderAttendance)
+        .then(renderNotifications)
         .catch(error => console.error('[Attendance] Sync failed:', error));
     return attendanceSync;
 }
@@ -224,8 +311,10 @@ async function sendPendingScans() {
 
         if (response.ok && ATTENDANCE_LABELS[result.status]) {
             scan.status = result.status;
+            scan.syncedAt ??= Date.now();
             scan.courseId = result.course_id;
-            // Duplicate answers carry no score: keep the one saved from the first answer.
+            scan.course = result.course ?? scan.course;
+            // Older servers answer a repeated scan without a score: keep the one saved from the first answer.
             if (Number.isFinite(result.risk_score)) {
                 scan.riskScore = result.risk_score;
                 scan.reasons = result.reasons;
@@ -285,7 +374,11 @@ async function renderAttendance() {
         const course = document.createElement('span');
         const detail = document.createElement('span');
         course.textContent = scan.courseId || `รอบ ${scan.sessionId.slice(0, 8)}`;
-        detail.textContent = `${new Date(scan.scannedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })} · ${describeScan(scan)}`;
+        const dateTime = value => new Date(value).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+        // Scanned offline and sent on a later day: show both, so it reads as that day's check-in sent late.
+        const late = scan.syncedAt && new Date(scan.syncedAt).toDateString() !== new Date(scan.scannedAt).toDateString()
+            ? ` · ส่งย้อนหลัง ${dateTime(scan.syncedAt)}` : '';
+        detail.textContent = `${dateTime(scan.scannedAt)} · ${describeScan(scan)}${late}`;
         row.append(course, detail);
         return row;
     }));

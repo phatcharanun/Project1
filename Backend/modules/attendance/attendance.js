@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { readSession, loadSigningKey } = require('../auth/auth');
-const { scoreScan, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('../risk');
+const { scoreScan, loadRiskConfig, biometricNear, travelPossible, GPS_TOLERANCE_M } = require('../risk');
 
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -10,8 +10,12 @@ const MAX_ELAPSED_MS = 7 * 24 * 60 * 60 * 1000;
 const SYNC_WINDOW_HOURS = 24;
 // Other check-ins compared for impossible travel; farther apart in time, 50 km/h reaches anywhere near campus.
 const TRAVEL_WINDOW_HOURS = 12;
-// A later scan may replace an earlier result only with a better one: REJECTED < FLAGGED < PASSED.
+// A later scan may replace an earlier result only with a better one: REJECTED < FLAGGED < PASSED,
+// or the same status with a lower risk score. The INSERT's ON CONFLICT WHERE repeats this rule: change both together.
 const RANK = { REJECTED: 0, FLAGGED: 1, PASSED: 2 };
+const isBetter = (status, riskScore, existingStatus, existingRisk) =>
+    RANK[status] > RANK[existingStatus]
+    || (status === existingStatus && existingRisk != null && riskScore < Number(existingRisk));
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
@@ -31,6 +35,26 @@ function verifyScan(signingKey, body) {
     return crypto.verify('sha256', Buffer.from(scanMessage(body)), { key, dsaEncoding: 'ieee-p1363' },
         Buffer.from(body.signature, 'base64url'));
 }
+
+// Course shown on the student's scan result card.
+// shortcut: details come from the Student 360 mock schedule, as in teacher.js loadCourses; use the live API when it exists.
+function courseInfo(courseId) {
+    const course = require('../provider-bridge/mock-data.json').active_schedule
+        .find(item => item.course_code === courseId);
+    return {
+        course_code: courseId,
+        course_name: course?.course_name ?? null,
+        section: course?.section ?? null,
+        room_name: course?.schedule?.room_name ?? null,
+        teacher_name: course?.teacher?.name ?? null
+    };
+}
+
+// The score already saved for this check-in, for answers to a repeated scan.
+const savedScore = row => ({
+    risk_score: row.risk_score == null ? null : Number(row.risk_score),
+    reasons: row.risk_reasons ?? []
+});
 
 function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
     const router = express.Router();
@@ -70,7 +94,7 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
                     SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326) AS point,
                         NOW() - $4::double precision * INTERVAL '1 millisecond' AS scanned_at
                 )
-                SELECT s.course_id, l.status AS existing_status, scan.scanned_at,
+                SELECT s.course_id, l.status AS existing_status, l.risk_score, l.risk_reasons, scan.scanned_at,
                     s.valid_time_range @> NOW() AS active,
                     s.valid_time_range @> scan.scanned_at AS scanned_in_time,
                     COALESCE(upper(s.valid_time_range) + $6::int * INTERVAL '1 hour' >= NOW(), TRUE) AS sync_open,
@@ -111,13 +135,16 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
                 TIME: session.active && session.scanned_in_time && elapsedMs <= LIVE_MAX_ELAPSED_MS,
                 // NULL (no other check-in nearby in time) becomes 0 and passes.
                 TRAVEL: travelPossible(Number(session.travel_mps))
-            });
+            }, await loadRiskConfig(pool));
             // Checked first: a retry after a lost response must succeed even when the sync window has closed.
             // A student flagged outside may still walk in and scan again to pass.
-            const canUpgrade = session.existing_status in RANK && session.existing_status !== 'PASSED'
-                && RANK[status] > RANK[session.existing_status];
+            const canUpgrade = session.existing_status in RANK
+                && isBetter(status, riskScore, session.existing_status, session.risk_score);
             if (session.existing_status && !canUpgrade) {
-                return res.json({ status: session.existing_status, course_id: session.course_id, duplicate: true });
+                return res.json({
+                    status: session.existing_status, course_id: session.course_id, duplicate: true,
+                    course: courseInfo(session.course_id), ...savedScore(session)
+                });
             }
             if (!session.scanned_in_time || !session.sync_open) {
                 return res.status(410).json({ error: 'SESSION_NOT_ACTIVE' });
@@ -136,8 +163,10 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
                         signature_verified = EXCLUDED.signature_verified, risk_reasons = EXCLUDED.risk_reasons,
                         client_ip = EXCLUDED.client_ip
                     WHERE attendance_log.override_by IS NULL
-                        AND ((attendance_log.status = 'FLAGGED' AND EXCLUDED.status = 'PASSED')
-                            OR (attendance_log.status = 'REJECTED' AND EXCLUDED.status <> 'REJECTED'))
+                        AND (array_position(ARRAY['REJECTED', 'FLAGGED', 'PASSED'], EXCLUDED.status::text)
+                                > array_position(ARRAY['REJECTED', 'FLAGGED', 'PASSED'], attendance_log.status::text)
+                            OR (EXCLUDED.status = attendance_log.status
+                                AND EXCLUDED.risk_score < attendance_log.risk_score))
                  RETURNING status`,
                 // client_ip: Network Context, kept for review. With TRUST_PROXY set it is the student's IP, not the proxy's. It is the IP at sync time:
                 // a scan saved offline is sent later, maybe from another network.
@@ -146,16 +175,39 @@ function createAttendanceRouter({ pool, redis, qr, network = () => null }) {
             );
             if (inserted.rowCount === 0) {
                 const existing = await pool.query(
-                    'SELECT status FROM attendance_log WHERE session_id = $1 AND external_user_id = $2',
+                    'SELECT status, risk_score, risk_reasons FROM attendance_log WHERE session_id = $1 AND external_user_id = $2',
                     [sessionId, studentId]
                 );
                 return res.json({
-                    status: existing.rows[0].status, course_id: session.course_id, duplicate: true
+                    status: existing.rows[0].status, course_id: session.course_id, duplicate: true,
+                    course: courseInfo(session.course_id), ...savedScore(existing.rows[0])
                 });
             }
             return res.status(201).json({
-                status, course_id: session.course_id, duplicate: false, risk_score: riskScore, reasons
+                status, course_id: session.course_id, duplicate: false, risk_score: riskScore, reasons,
+                course: courseInfo(session.course_id)
             });
+        } catch (error) {
+            return next(error);
+        }
+    });
+
+    // Notifications: the teacher's decisions on this student's FLAGGED/REJECTED check-ins, newest first.
+    // The teacher's id (override_by) is not sent to the student.
+    router.get('/reviews', async (req, res, next) => {
+        try {
+            const login = await readSession(redis, req);
+            if (!login) return res.status(401).json({ error: 'LOGIN_REQUIRED' });
+            const { rows } = await pool.query(
+                `SELECT l.log_id, l.session_id, s.course_id, l.status, l.scanned_at, l.reviewed_at
+                 FROM attendance_log l
+                 JOIN attendance_session s ON s.session_id = l.session_id
+                 WHERE l.external_user_id = $1 AND l.override_by IS NOT NULL
+                 ORDER BY COALESCE(l.reviewed_at, l.created_at) DESC
+                 LIMIT 50`,
+                [login.studentId]
+            );
+            return res.json({ reviews: rows });
         } catch (error) {
             return next(error);
         }

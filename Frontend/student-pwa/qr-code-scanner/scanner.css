@@ -57,6 +57,46 @@
     border: 1px solid #ddd;
 }
 
+.scan-details {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    width: 100%;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #f8f9fa;
+    text-align: left;
+}
+
+.scan-details[hidden] {
+    display: none;
+}
+
+.scan-details dt {
+    color: #6b7280;
+}
+
+.scan-details dd {
+    margin: 0;
+    font-weight: 600;
+    color: #333;
+}
+
+.scan-details dd[data-status="PASSED"] {
+    color: #15803d;
+}
+
+.scan-details dd[data-status="FLAGGED"] {
+    color: #b45309;
+}
+
+.scan-details dd[data-status="REJECTED"],
+.scan-details dd[data-status="FAILED"] {
+    color: #b91c1c;
+}
+
 .qr-url-text {
     overflow-wrap: anywhere;
 }

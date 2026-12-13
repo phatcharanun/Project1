@@ -66,3 +66,15 @@ test('travel faster than 50 km/h is impossible', () => {
     assert.equal(travelPossible(0), true);
     assert.equal(travelPossible(NaN), true);
 });
+
+test('admin-set weights and soft flags replace the defaults', async () => {
+    const { loadRiskConfig } = require('./index');
+    const pool = { query: async () => ({ rows: [
+        { factor: 'GEOFENCE', weight: '0.50', soft: true }, { factor: 'NETWORK', weight: '0.20', soft: false },
+        { factor: 'UNKNOWN', weight: '1.00', soft: false }
+    ] }) };
+    const config = await loadRiskConfig(pool);
+    assert.equal(config.weights.UNKNOWN, undefined);
+    assert.deepEqual(scoreScan({ ...allPassed, GEOFENCE: false }, config), { riskScore: 0.5, status: 'PASSED', reasons: ['GEOFENCE'] });
+    assert.equal(scoreScan({ ...allPassed, NETWORK: false }, config).status, 'FLAGGED');
+});
