@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { scanMessage } from './attendance.js';
+import { describeScan, describeTrust, trustText } from './labels.js';
+import { httpUrl, parseAttendanceQr } from './qr.js';
+
+const sessionId = '275dcaae-0150-4c19-9d8f-897858459765';
+
+test('reads the teacher QR, a bare session UUID, and nothing else', () => {
+    assert.deepEqual(parseAttendanceQr(JSON.stringify({ session_id: sessionId, token: 'zv6Z' })), { sessionId, qrToken: 'zv6Z' });
+    assert.deepEqual(parseAttendanceQr(` ${sessionId} `), { sessionId, qrToken: null });
+    for (const text of ['hello', '{"session_id":"x"}', 'null', '42', JSON.stringify({ token: 'a' })]) {
+        assert.equal(parseAttendanceQr(text), null, text);
+    }
+});
+
+test('only http and https QR text counts as a link', () => {
+    assert.equal(httpUrl(' https://example.com/a '), 'https://example.com/a');
+    assert.equal(httpUrl('javascript:alert(1)'), null);
+    assert.equal(httpUrl('not a url'), null);
+});
+
+test('trust score is 100% minus the risk score, with the failed factors', () => {
+    assert.equal(trustText({ status: 'PENDING' }), null);
+    assert.equal(describeTrust({ status: 'PASSED', riskScore: 0, reasons: [] }), '100% · เช็คชื่อสำเร็จ');
+    assert.equal(trustText({ status: 'FLAGGED', riskScore: 0.5, reasons: ['GEOFENCE', 'BIOMETRIC'] }),
+        '50% (ไม่ผ่าน: ตำแหน่ง, ยืนยันตัวตน)');
+    assert.equal(describeScan({ status: 'FAILED', error: 'SESSION_NOT_FOUND' }), 'ไม่สำเร็จ: ไม่พบรอบเช็คชื่อนี้');
+});
+
+// Must match Backend/modules/attendance/attendance.js scanMessage, or every signature fails.
+test('the signed scan text keeps the server format', () => {
+    const scan = { id: 'a', studentId: '6610301000', sessionId, latitude: 13.7, longitude: 100.5, scannedAt: 1, qrToken: null };
+    assert.equal(scanMessage(scan), `cams-scan-v2|a|6610301000|${sessionId}|13.7|100.5|1|`);
+});

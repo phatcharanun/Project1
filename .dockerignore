@@ -1,0 +1,7 @@
+# Keeps the build context small and free of host builds: node_modules from Windows would break the Linux image.
+**/node_modules
+**/.next
+Frontend/student-pwa/out
+.git
+.env
+.env.*

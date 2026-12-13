@@ -55,7 +55,7 @@ function scheduleWarning(courseId, now = Date.now()) {
 function serve(sessionId, label) {
     http.createServer(async (req, res) => {
         const { token, expiresAt } = qr.issue(sessionId);
-        // Same payload Frontend/student-pwa/js/Geofence.js setGeofenceSessionFromQr reads.
+        // Same payload Frontend/student-pwa/lib/qr.js parseAttendanceQr reads.
         const payload = JSON.stringify({ session_id: sessionId, token });
         const svg = await QRCode.toString(payload, { type: 'svg', margin: 2 });
         const warning = scheduleWarning(label);

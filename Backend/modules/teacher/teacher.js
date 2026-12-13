@@ -45,7 +45,7 @@ function teacherCourses(teacherId, courses = loadCourses()) {
 
 async function qrMessage(qr, sessionId) {
     const { token, expiresAt } = qr.issue(sessionId);
-    // Same payload Frontend/student-pwa/js/Geofence.js setGeofenceSessionFromQr reads.
+    // Same payload Frontend/student-pwa/lib/qr.js parseAttendanceQr reads.
     const svg = await QRCode.toString(JSON.stringify({ session_id: sessionId, token }), { type: 'svg', margin: 2 });
     return { type: 'qr', svg, expires_at: expiresAt, step_ms: qr.stepMs };
 }
