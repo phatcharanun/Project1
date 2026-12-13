@@ -53,7 +53,7 @@ async function qrMessage(qr, sessionId) {
 async function readAttendance(pool, sessionId) {
     const { rows } = await pool.query(
         `SELECT external_user_id AS student_id, status, risk_score, risk_reasons AS reasons,
-                scanned_at, override_by
+                scanned_at, created_at AS synced_at, override_by
          FROM attendance_log WHERE session_id = $1::uuid
          ORDER BY (status = 'PASSED'), scanned_at DESC`,
         [sessionId]
@@ -74,7 +74,7 @@ const ANOMALY_LIMIT = 200;
 async function readAnomalies(pool, courseCodes, emailDomain) {
     const { rows } = await pool.query(
         `SELECT l.log_id, l.external_user_id AS student_id, s.course_id, l.status, l.risk_score,
-                COALESCE(l.risk_reasons, '{}') AS reasons, l.scanned_at, l.override_by,
+                COALESCE(l.risk_reasons, '{}') AS reasons, l.scanned_at, l.created_at AS synced_at, l.override_by,
                 COALESCE(l.is_shared_device, FALSE) AS is_shared_device
          FROM attendance_log l
          JOIN attendance_session s ON s.session_id = l.session_id

@@ -55,6 +55,9 @@ function show(view) {
 }
 
 const timeText = value => new Date(value).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+// A scan saved offline and sent on a later day: say both days, so a late check-in is not read as today's.
+const lateText = row => row.synced_at && new Date(row.synced_at).toDateString() !== new Date(row.scanned_at).toDateString()
+    ? `ส่งย้อนหลัง ${new Date(row.synced_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}` : '';
 
 // ---------- Page 1 ----------
 async function loadCourses() {
@@ -131,7 +134,7 @@ function personRow(person) {
             el('div', {
                 className: 'meta',
                 textContent: `${person.student_id} · ${timeText(person.scanned_at)} · risk ${person.risk_score.toFixed(2)}`
-                    + (reasons ? ` · ${reasons}` : '')
+                    + (reasons ? ` · ${reasons}` : '') + (lateText(person) ? ` · ${lateText(person)}` : '')
             })),
         el('span', { className: `status ${person.status}`, textContent: STATUS_TEXT[person.status] ?? person.status }));
 }
@@ -278,7 +281,8 @@ function reviewRow(row) {
                 : el('button', { type: 'button', className: 'reject', textContent: 'ไม่ผ่าน', onclick: () => review(row, 'REJECTED') }));
     return el('tr', {},
         el('td', {}, el('div', { textContent: timeText(date) }),
-            el('div', { className: 'meta', textContent: `${date.toLocaleDateString('th-TH')} · ${row.course_id}` })),
+            el('div', { className: 'meta', textContent: `${date.toLocaleDateString('th-TH')} · ${row.course_id}` }),
+            lateText(row) ? el('div', { className: 'meta', textContent: lateText(row) }) : null),
         el('td', {}, el('div', { className: 'student' },
             el('span', { className: 'avatar', textContent: name.slice(0, 1), ariaHidden: 'true' }),
             el('span', {}, el('div', { textContent: name }),

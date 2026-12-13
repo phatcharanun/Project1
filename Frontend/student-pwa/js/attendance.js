@@ -311,6 +311,7 @@ async function sendPendingScans() {
 
         if (response.ok && ATTENDANCE_LABELS[result.status]) {
             scan.status = result.status;
+            scan.syncedAt ??= Date.now();
             scan.courseId = result.course_id;
             scan.course = result.course ?? scan.course;
             // Older servers answer a repeated scan without a score: keep the one saved from the first answer.
@@ -373,7 +374,11 @@ async function renderAttendance() {
         const course = document.createElement('span');
         const detail = document.createElement('span');
         course.textContent = scan.courseId || `รอบ ${scan.sessionId.slice(0, 8)}`;
-        detail.textContent = `${new Date(scan.scannedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })} · ${describeScan(scan)}`;
+        const dateTime = value => new Date(value).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+        // Scanned offline and sent on a later day: show both, so it reads as that day's check-in sent late.
+        const late = scan.syncedAt && new Date(scan.syncedAt).toDateString() !== new Date(scan.scannedAt).toDateString()
+            ? ` · ส่งย้อนหลัง ${dateTime(scan.syncedAt)}` : '';
+        detail.textContent = `${dateTime(scan.scannedAt)} · ${describeScan(scan)}${late}`;
         row.append(course, detail);
         return row;
     }));
