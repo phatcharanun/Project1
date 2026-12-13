@@ -1,3 +1,12 @@
+# Student PWA: Next.js static export plus the Workbox service worker, built here and copied as plain files.
+FROM node:22-alpine AS student-pwa
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+COPY Frontend/student-pwa/package*.json ./
+RUN npm ci
+COPY Frontend/student-pwa ./
+RUN npm run build
+
 FROM node:22-alpine
 
 WORKDIR /app/Backend
@@ -10,7 +19,8 @@ COPY Backend/database.js ./database.js
 COPY Backend/redis.js ./redis.js
 COPY Backend/mailer.js ./mailer.js
 COPY Backend/modules ./modules
-COPY Frontend ../Frontend
+COPY Frontend/teacher-dashboard ../Frontend/teacher-dashboard
+COPY --from=student-pwa /app/out ../Frontend/student-pwa/out
 
 ENV NODE_ENV=production
 EXPOSE 3000

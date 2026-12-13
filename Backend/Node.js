@@ -5,7 +5,8 @@ const { createAttendanceRouter } = require('./modules/attendance/attendance');
 const { createTeacherRouter } = require('./modules/teacher/teacher');
 const { createAdminRouter, parseAdminEmails } = require('./modules/admin/admin');
 
-const frontendPath = path.join(__dirname, '..', 'Frontend', 'student-pwa');
+// Student PWA: the Next.js static export (`npm run build` in Frontend/student-pwa writes out/).
+const frontendPath = path.join(__dirname, '..', 'Frontend', 'student-pwa', 'out');
 // Teacher Dashboard: its own folder, served at /teacher/ on the same domain as the Student PWA.
 const teacherPath = path.join(__dirname, '..', 'Frontend', 'teacher-dashboard');
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

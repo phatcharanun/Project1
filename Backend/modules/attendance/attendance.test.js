@@ -20,7 +20,7 @@ const publicKey = deviceKey.publicKey.export({ format: 'der', type: 'spki' }).to
 const otherKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const qr = createQrTokens('test-qr-secret-that-is-at-least-32-bytes');
 
-// Signs like Frontend/student-pwa/js/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
+// Signs like Frontend/student-pwa/lib/attendance.js signScan: P1363 (r||s), as WebCrypto outputs.
 function sign(body, key = deviceKey.privateKey) {
     const message = ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
         body.scanned_at, body.qr_token ?? ''].join('|');

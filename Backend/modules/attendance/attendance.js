@@ -19,7 +19,7 @@ const isBetter = (status, riskScore, existingStatus, existingRisk) =>
 
 const inRange = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
 
-// The exact text the device signs (Frontend/student-pwa/js/attendance.js scanMessage): change both together.
+// The exact text the device signs (Frontend/student-pwa/lib/attendance.js scanMessage): change both together.
 function scanMessage(body) {
     return ['cams-scan-v2', body.scan_id, body.student_id, body.session_id, body.latitude, body.longitude,
         body.scanned_at, body.qr_token ?? ''].join('|');
