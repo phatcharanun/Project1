@@ -123,12 +123,36 @@ const RISK_FACTOR_LABELS = {
     TIME: 'เวลา'
 };
 
-// Trust Score = 100% minus the server's risk score; scans sent before the server returned it show the status only.
-function describeTrust(scan) {
-    if (!Number.isFinite(scan.riskScore)) return describeScan(scan);
+// Trust Score = 100% minus the server's risk score, with the factors that failed; null before the server scored it.
+function trustText(scan) {
+    if (!Number.isFinite(scan.riskScore)) return null;
     const trust = Math.round((1 - scan.riskScore) * 100);
     const failed = (scan.reasons ?? []).map(name => RISK_FACTOR_LABELS[name] ?? name);
-    return `${trust}% · ${describeScan(scan)}${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+    return `${trust}%${failed.length ? ` (ไม่ผ่าน: ${failed.join(', ')})` : ''}`;
+}
+
+function describeTrust(scan) {
+    const trust = trustText(scan);
+    return trust ? `${trust} · ${describeScan(scan)}` : describeScan(scan);
+}
+
+// Scan result card: an attendance QR shows the course and score instead of the raw QR text.
+// scan null: not an attendance QR, so the raw text and copy button stay.
+function showScanCard(scan) {
+    const container = document.getElementById('qr-result-container');
+    container.querySelectorAll('.qr-data-label, .qr-data-text, .qr-copy-button, .qr-open-link')
+        .forEach(element => { element.hidden = Boolean(scan); });
+    document.getElementById('scan-details').hidden = !scan;
+    if (!scan) return;
+    const course = scan.course;
+    const waiting = scan.status === 'PENDING' ? 'รอข้อมูลจากเซิร์ฟเวอร์' : '-';
+    document.getElementById('scan-course').textContent = course
+        ? [course.course_code, course.course_name].filter(Boolean).join(' ') : waiting;
+    document.getElementById('scan-room').textContent = course?.room_name ?? waiting;
+    document.getElementById('scan-teacher').textContent = course?.teacher_name ?? waiting;
+    const trust = document.getElementById('scan-trust');
+    trust.textContent = trustText(scan) ?? waiting;
+    trust.dataset.status = scan.status;
 }
 
 function describeScan(scan) {
@@ -173,6 +197,7 @@ async function recordAttendance(sessionId, qrToken, scannedAt, latitude, longitu
         ? 'บันทึกในเครื่องแล้ว จะส่งเมื่อเชื่อมต่อได้'
         : describeScan(saved);
     setAttendanceStatus(message);
+    showScanCard(saved);
 }
 
 // ---------- Notifications: the teacher's decision on a FLAGGED/REJECTED check-in ----------
@@ -287,7 +312,8 @@ async function sendPendingScans() {
         if (response.ok && ATTENDANCE_LABELS[result.status]) {
             scan.status = result.status;
             scan.courseId = result.course_id;
-            // Duplicate answers carry no score: keep the one saved from the first answer.
+            scan.course = result.course ?? scan.course;
+            // Older servers answer a repeated scan without a score: keep the one saved from the first answer.
             if (Number.isFinite(result.risk_score)) {
                 scan.riskScore = result.risk_score;
                 scan.reasons = result.reasons;

@@ -63,6 +63,23 @@
             "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "15303" },
             "total_students": 45
         }
-        
+        ,
+        {
+            "course_code": "CS107",
+            "course_name": "test home",
+            "section": "001",
+            "teacher": { "teacher_id": "T005", "name": "อาจารย์ธันวา คมสัน" },
+            "schedule": { "start_time": "13:00", "end_time": "16:00", "room_name": "xxxx" },
+            "total_students": 99
+        }
+        ,
+        {
+            "course_code": "CS108",
+            "course_name": "test home2",
+            "section": "001",
+            "teacher": { "teacher_id": "T005", "name": "อาจารย์ธันวา คมสัน" },
+            "schedule": { "start_time": "09:00", "end_time": "12:00", "room_name": "xxxx" },
+            "total_students": 45
+        }
     ]
 }

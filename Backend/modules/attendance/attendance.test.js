@@ -76,7 +76,10 @@ async function submit({ session = openSession, body = {}, cookie = `cams_session
 test('a fresh scan in an open session passes', async () => {
     const res = await submit();
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { status: 'PASSED', course_id: 'CS101', duplicate: false, risk_score: 0, reasons: [] });
+    assert.deepEqual(res.body, {
+        status: 'PASSED', course_id: 'CS101', duplicate: false, risk_score: 0, reasons: [],
+        course: { course_code: 'CS101', course_name: 'Computer Programming', section: '001', room_name: '15312', teacher_name: 'อาจารย์สมศรี การยาง' }
+    });
     assert.equal(res.inserts.length, 1);
     assert.equal(res.inserts[0][2], 0);
     assert.deepEqual(res.inserts[0][10], []);
@@ -130,9 +133,14 @@ test('scans outside the session time or sync window are not logged', async () =>
 });
 
 test('resending returns the logged result, even after the sync window', async () => {
-    const res = await submit({ session: { ...openSession, existing_status: 'PASSED', sync_open: false } });
+    const res = await submit({
+        session: { ...openSession, existing_status: 'PASSED', sync_open: false, risk_score: '0.00', risk_reasons: [] }
+    });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { status: 'PASSED', course_id: 'CS101', duplicate: true });
+    assert.deepEqual(res.body, {
+        status: 'PASSED', course_id: 'CS101', duplicate: true, risk_score: 0, reasons: [],
+        course: { course_code: 'CS101', course_name: 'Computer Programming', section: '001', room_name: '15312', teacher_name: 'อาจารย์สมศรี การยาง' }
+    });
     assert.equal((await submit({ conflict: 'FLAGGED' })).body.status, 'FLAGGED');
 });
 
@@ -203,6 +211,22 @@ test('a REJECTED check-in may be replaced by a later FLAGGED or PASSED scan', as
     const flagged = await submit({ session: { ...rejected, inside: false } });
     assert.equal(flagged.body.status, 'FLAGGED');
     assert.equal(flagged.inserts.length, 1);
+});
+
+test('a later scan with the same status replaces the result only with a lower risk score', async () => {
+    const login = { studentId, deviceVerified: true, isSharedDevice: false }; // no biometric: FLAGGED, 0.2
+    const flagged = { ...openSession, existing_status: 'FLAGGED', risk_reasons: ['GEOFENCE'] };
+    const lower = await submit({ session: { ...flagged, risk_score: '0.30' }, login });
+    assert.deepEqual([lower.body.status, lower.body.risk_score, lower.body.duplicate], ['FLAGGED', 0.2, false]);
+    assert.equal(lower.inserts.length, 1);
+    for (const saved of ['0.20', '0.10']) {
+        const res = await submit({ session: { ...flagged, risk_score: saved }, login });
+        assert.deepEqual([res.body.duplicate, res.body.risk_score], [true, Number(saved)]);
+        assert.equal(res.inserts.length, 0);
+    }
+    // A PASSED check-in off the campus network may still improve to a clean PASSED.
+    const passed = { ...openSession, existing_status: 'PASSED', risk_score: '0.15', risk_reasons: ['NETWORK'] };
+    assert.equal((await submit({ session: passed })).inserts.length, 1);
 });
 
 test('off the campus network adds the NETWORK weight but still passes', async () => {

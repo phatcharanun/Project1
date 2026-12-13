@@ -31,6 +31,7 @@ function setGeofenceSessionFromQr(qrData) {
         console.warn('[Geofence] QR session rejected: expected a UUID or JSON with session_id.');
         setGeofenceStatus('QR ไม่มี session_id ที่ถูกต้อง', 'red', false);
         setAttendanceStatus('QR นี้ไม่ใช่ QR เช็คชื่อ');
+        showScanCard(null);
         return false;
     }
 
@@ -39,6 +40,7 @@ function setGeofenceSessionFromQr(qrData) {
     activeQrScannedAt = Date.now();
     console.log('[Geofence] QR session accepted.');
     attendancePending = true;
+    showScanCard({ status: 'PENDING' });
     setAttendanceStatus('กำลังระบุตำแหน่ง GPS...');
     toggleGPS();
     return true;

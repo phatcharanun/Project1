@@ -186,7 +186,9 @@ function createTeacherRouter({
             // The course's own polygon set on the admin page (course_geofence), else the default geofence_config.
             const { rows } = await pool.query(
                 `INSERT INTO attendance_session (course_id, geofence_polygon, valid_time_range, qr_secret_seed)
-                 SELECT $1, COALESCE((SELECT geofence_polygon FROM course_geofence WHERE course_code = $1), geofence_polygon),
+                 -- $1::text in both places: course_id is VARCHAR, course_code TEXT, and Postgres needs one type.
+                 SELECT $1::text, COALESCE((SELECT geofence_polygon FROM course_geofence WHERE course_code = $1::text),
+                    geofence_polygon),
                     tstzrange(NOW(), NOW() + $2::int * INTERVAL '1 minute'), 'unused'
                  FROM geofence_config WHERE config_id = 1
                  RETURNING session_id, upper(valid_time_range) AS closes_at`,
