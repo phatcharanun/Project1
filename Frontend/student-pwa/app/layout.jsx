@@ -1,5 +1,4 @@
 import './globals.css';
-import './scanner.css';
 import ServiceWorker from '@/components/ServiceWorker';
 
 export const metadata = {

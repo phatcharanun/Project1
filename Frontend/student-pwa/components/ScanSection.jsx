@@ -5,11 +5,12 @@ import { httpUrl } from '@/lib/qr';
 import { trustText } from '@/lib/labels';
 
 const SCAN_INTERVAL_MS = 300;
+const LINK_BUTTON = 'mt-3 self-stretch rounded-lg bg-[#2563eb] px-4 py-[0.7rem] text-center text-white no-underline hover:bg-[#1d4ed8]';
 
 // Rear camera plus jsQR. The camera runs only on the scanner page; a QR found stops it and goes to onResult.
 // The handlers are kept by the scan loop from the render that started it: they must not depend on render state.
 // result: null | { kind: 'raw', text } | { kind: 'error', message } | { kind: 'attendance', scan }
-export default function ScanSection({ onScannerPage, onOpenScanner, onScanStart, onResult, onScanError, result, attendanceStatus }) {
+export default function ScanSection({ hidden, panelClass, onScannerPage, onOpenScanner, onScanStart, onResult, onScanError, result, attendanceStatus }) {
     const video = useRef(null);
     const stream = useRef(null);
     const timer = useRef(null);
@@ -87,18 +88,22 @@ export default function ScanSection({ onScannerPage, onOpenScanner, onScanStart,
     const onButton = !onScannerPage ? onOpenScanner : cameraOn ? stopCamera : startCamera;
 
     return (
-        <section id="scan" className="scan-section" aria-labelledby="scan-title">
-            <div className="scan-mark" aria-hidden="true">
-                <svg viewBox="0 0 64 64"><path d="M8 23V11a3 3 0 0 1 3-3h12M41 8h12a3 3 0 0 1 3 3v12M56 41v12a3 3 0 0 1-3 3H41M23 56H11a3 3 0 0 1-3-3V41" /></svg>
+        <section id="scan" aria-label="สแกนคิวอาร์โค้ด" hidden={hidden}
+            className={`flex flex-col items-center ${onScannerPage ? panelClass : 'px-[18px] pt-3'}`}>
+            <div className="grid size-[82px] place-items-center rounded-2xl bg-[#e6e7e5] text-[#080a09]" aria-hidden="true">
+                <svg className="icon w-[62px] stroke-5" viewBox="0 0 64 64"><path d="M8 23V11a3 3 0 0 1 3-3h12M41 8h12a3 3 0 0 1 3 3v12M56 41v12a3 3 0 0 1-3 3H41M23 56H11a3 3 0 0 1-3-3V41" /></svg>
             </div>
 
-            <div className="video-container">
-                <video id="webcam" ref={video} autoPlay playsInline muted />
+            {/* Kept in the page when hidden: the camera stream is attached to this element. */}
+            <div className={`mt-4 w-full text-center ${onScannerPage ? 'block' : 'hidden'}`}>
+                <video id="webcam" ref={video} autoPlay playsInline muted
+                    className="mx-auto aspect-4/3 max-h-[min(56vh,460px)] w-full rounded-[10px] bg-[#111] object-cover" />
             </div>
-            <div className="scan-actions">
-                <button id="btn-start-camera" className="scan-button" onClick={onButton}>
+            <div className={`w-[min(100%,300px)] rounded-[18px] bg-panel px-[18px] py-3 ${onScannerPage ? 'mt-3.5' : 'mt-3'}`}>
+                <button id="btn-start-camera" onClick={onButton}
+                    className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-[9px] rounded-full bg-white px-[1.2rem] py-[0.7rem] text-[0.82rem] font-[650] text-[#262a28] transition hover:-translate-y-px hover:brightness-97">
                     <span id="qr-camera-button-label">{buttonLabel}</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10h6v4H9z" /></svg>
+                    <svg className="icon size-[22px]" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10h6v4H9z" /></svg>
                 </button>
             </div>
             <ScanResult result={onScannerPage ? result : null} attendanceStatus={attendanceStatus} />
@@ -124,21 +129,25 @@ function ScanResult({ result, attendanceStatus }) {
     }
 
     return (
-        <div id="qr-result-container" role="status" aria-live="polite" style={{ display: result ? 'flex' : 'none' }}>
-            <div className="checkmark-circle" aria-hidden="true">✓</div>
-            <div className={`qr-success-text${isError ? ' qr-error-text' : ''}`}>
+        <div id="qr-result-container" role="status" aria-live="polite" hidden={!result}
+            className="mt-[15px] flex animate-slide-up flex-col items-center justify-center rounded-xl bg-white/95 p-4 text-center shadow-[0_4px_15px_rgba(0,0,0,0.1)] sm:p-5">
+            <div className="relative inline-block size-[60px] animate-scale-in rounded-full bg-[#28a745] align-top text-[2.25rem] leading-[60px] text-white" aria-hidden="true">✓</div>
+            <div className={`mt-2.5 text-[1.2rem] font-bold ${isError ? 'text-[#dc3545]' : 'text-[#28a745]'}`}>
                 {isError ? 'เกิดข้อผิดพลาดในการอ่าน' : 'สแกนสำเร็จ'}
             </div>
-            {!isError && <p id="attendance-status" className="attendance-status">{attendanceStatus}</p>}
+            {!isError && <p id="attendance-status" className="mt-1.5 font-semibold">{attendanceStatus}</p>}
             {result?.kind === 'attendance' ? (
                 <ScanDetails scan={result.scan} />
             ) : (
                 <>
-                    {!isError && <div className="qr-data-label">{url ? 'กำลังเปิดลิงก์:' : 'ข้อมูลที่อ่านได้:'}</div>}
-                    <div id="qr-data-value" className={`qr-data-text${url ? ' qr-url-text' : ''}`}>{text}</div>
-                    {url && <a className="qr-open-link" href={url} target="_blank" rel="noopener noreferrer">เปิดลิงก์</a>}
+                    {!isError && <div className="mt-[0.85rem] font-semibold">{url ? 'กำลังเปิดลิงก์:' : 'ข้อมูลที่อ่านได้:'}</div>}
+                    <div id="qr-data-value"
+                        className={`mt-2.5 max-h-48 w-full overflow-auto rounded-lg border border-[#ddd] bg-[#f8f9fa] p-2.5 text-left text-base whitespace-pre-wrap break-all text-[#333] sm:max-h-none sm:overflow-visible sm:text-center sm:whitespace-normal ${url ? 'wrap-anywhere' : ''}`}>
+                        {text}
+                    </div>
+                    {url && <a className={LINK_BUTTON} href={url} target="_blank" rel="noopener noreferrer">เปิดลิงก์</a>}
                     {result?.kind === 'raw' && !url && (
-                        <button type="button" className="qr-copy-button" onClick={copy}>{copyLabel}</button>
+                        <button type="button" className={`cursor-pointer ${LINK_BUTTON}`} onClick={copy}>{copyLabel}</button>
                     )}
                 </>
             )}
@@ -151,7 +160,8 @@ function ScanDetails({ scan }) {
     const course = scan.course;
     const waiting = scan.status === 'PENDING' ? 'รอข้อมูลจากเซิร์ฟเวอร์' : '-';
     return (
-        <dl id="scan-details" className="scan-details">
+        <dl id="scan-details"
+            className="mt-3 grid w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-[#ddd] bg-[#f8f9fa] px-3 py-2.5 text-left [&_dd]:font-semibold [&_dd]:text-[#333] [&_dt]:text-gray-500">
             <dt>วิชา</dt>
             <dd id="scan-course">{course ? [course.course_code, course.course_name].filter(Boolean).join(' ') : waiting}</dd>
             <dt>ห้อง</dt>
@@ -159,7 +169,8 @@ function ScanDetails({ scan }) {
             <dt>อาจารย์ผู้สอน</dt>
             <dd id="scan-teacher">{course?.teacher_name ?? waiting}</dd>
             <dt>คะแนนประเมิน</dt>
-            <dd id="scan-trust" data-status={scan.status}>{trustText(scan) ?? waiting}</dd>
+            <dd id="scan-trust" data-status={scan.status}
+                className="data-[status=FAILED]:text-red-700! data-[status=FLAGGED]:text-amber-700! data-[status=PASSED]:text-green-700! data-[status=REJECTED]:text-red-700!">{trustText(scan) ?? waiting}</dd>
         </dl>
     );
 }

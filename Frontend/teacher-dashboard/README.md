@@ -1,19 +1,30 @@
-# PWA ของ Teacher Dashboard
+# Teacher Dashboard (Next.js)
 
-ไฟล์ที่ทำให้ Dashboard ติดตั้งเป็นแอปบนหน้าจอโฮมได้ และเปิดแบบเต็มจอ
+หน้าผู้สอนและผู้ดูแลระบบ เขียนด้วย Next.js / React + TailwindCSS 4 แล้ว build เป็นไฟล์ static
+(`output: 'export'`, `basePath: '/teacher'`) ให้ Express ใน `Backend/Node.js` เสิร์ฟจาก `out/` ที่ `/teacher/`
 
-## ไฟล์ในโฟลเดอร์
-- `manifest.json`: ชื่อแอป ไอคอน สี และหน้าเริ่มต้น `start_url` กับ `scope` เป็น `"../"` คือ `/teacher/`
-- `icons/`: `icon-192.png` ใช้กับ favicon และ iOS ส่วน `icon-512.png` ใช้ตอนติดตั้งและหน้าจอเปิดแอป
+## โครงสร้าง
+- `app/` `page.jsx`, `layout.jsx`, `globals.css` (Tailwind)
+- `components/` `TeacherApp.jsx` (router แบบ hash `#/...`, แถบบน), `LoginPage.jsx`, `HomePage.jsx` (รายวิชา + ตารางสอน),
+  `ClassPage.jsx` (Dynamic QR ผ่าน WebSocket), `MembersPage.jsx`, `ReviewPage.jsx`, `admin/AdminPages.jsx`
+- `lib/` `api.js` (Bearer token ใน sessionStorage), `labels.js`, `timetable.js`, `ui.js` (ชุด class ที่ใช้ซ้ำ)
+- `public/pwa/` `manifest.json` และไอคอน, `public/sw.js` Service Worker
 
-## Service Worker (`../sw.js`)
-ไฟล์ต้องอยู่ที่ `/teacher/sw.js` เพื่อให้ scope ครอบคลุมทั้ง `/teacher/`
+## คำสั่ง
+```powershell
+npm ci
+npm run build   # ได้ out/
+npm test        # เทสต์ lib/
+```
+Docker build ให้เองใน stage `teacher-dashboard` ของ `Backend/Dockerfile`
 
-**ไม่แคชไฟล์ใด ๆ** เพราะ QR และรายชื่อนักศึกษาต้องมาจาก server แบบสด จึงไม่ต้องเพิ่มเลขเวอร์ชันแคชเมื่อแก้โค้ด ถ้าเปิดแอปขณะ offline จะเห็นข้อความแจ้งว่าไม่มีการเชื่อมต่อ
+## PWA
+- `manifest.json`: `start_url` กับ `scope` เป็น `"../"` คือ `/teacher/`
+- `sw.js` อยู่ที่ `/teacher/sw.js` และ**ไม่แคชไฟล์ใด ๆ** เพราะ QR และรายชื่อต้องมาจาก server แบบสด
+  ถ้าเปิดขณะ offline จะเห็นข้อความแจ้งว่าไม่มีการเชื่อมต่อ
 
 ## วิธีเปลี่ยนไอคอน
-1. ใส่รูป PNG สี่เหลี่ยมจัตุรัสขนาด 512×512 แทน `icons/icon-512.png`
-2. ย่อรูปเดียวกันเป็น 192×192 แทน `icons/icon-192.png`
-3. Rebuild container: `docker compose up -d --build geofence-api`
+1. ใส่ PNG 512×512 แทน `public/pwa/icons/icon-512.png` และ 192×192 แทน `icon-192.png`
+2. Rebuild container: `docker compose up -d --build geofence-api`
 
 ไอคอนที่ติดตั้งไว้แล้วบนโทรศัพท์จะไม่เปลี่ยนตาม ต้องลบแอปแล้วติดตั้งใหม่

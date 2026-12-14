@@ -2,6 +2,7 @@
 **/node_modules
 **/.next
 Frontend/student-pwa/out
+Frontend/teacher-dashboard/out
 .git
 .env
 .env.*

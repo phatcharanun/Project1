@@ -1,10 +1,11 @@
 # Student PWA (Next.js)
 
-แอปเช็คชื่อของนักศึกษา เขียนด้วย Next.js / React แล้ว build เป็นไฟล์ static (`output: 'export'`)
+แอปเช็คชื่อของนักศึกษา เขียนด้วย Next.js / React + TailwindCSS 4 แล้ว build เป็นไฟล์ static (`output: 'export'`)
 ให้ Express ใน `Backend/Node.js` เสิร์ฟจากโฟลเดอร์ `out/` บนโดเมนเดียวกับ `/api`
 
 ## โครงสร้าง
-- `app/` หน้าเดียว (`page.jsx`), `layout.jsx` และ CSS (`globals.css`, `scanner.css`)
+- `app/` หน้าเดียว (`page.jsx`), `layout.jsx` และ `globals.css` (Tailwind: สี/ฟอนต์ใน `@theme`, `icon` utility, animation)
+- สไตล์ทั้งหมดเป็น Tailwind class ใน component ไม่มีไฟล์ CSS แยกต่อหน้า
 - `components/` UI: `StudentApp.jsx` (หน้าหลัก, GPS, เมนู), `ScanSection.jsx` (กล้อง + jsQR + การ์ดผลสแกน),
   `LoginScreen.jsx` (Email OTP), `ServiceWorker.jsx` (ลงทะเบียน `/sw.js`)
 - `lib/` logic ที่ไม่ผูกกับ UI: `attendance.js` (คิว IndexedDB, Key Storage, sync), `auth.js` (OTP, WebAuthn,
