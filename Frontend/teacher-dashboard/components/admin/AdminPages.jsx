@@ -1,7 +1,7 @@
 'use client';
 
 // Admin pages: #/admin/geofence (classroom polygon per course, drawn on geojson.io), #/admin/risk (risk weights),
-// #/admin/devices (student device reset), #/admin/audit (audit log). Talks to /api/admin (Backend/modules/admin/admin.js).
+// #/admin/devices (student device reset), #/admin/audit (audit log). Talks to /api/admin (Backend/src/modules/admin/admin.controller.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { ACTION_TEXT, adminError, areaText, dateTimeText, FACTOR_TEXT, mapUrl, STATUS_TEXT } from '@/lib/labels';

@@ -1,7 +1,7 @@
 # Student PWA (Next.js)
 
 แอปเช็คชื่อของนักศึกษา เขียนด้วย Next.js / React + TailwindCSS 4 แล้ว build เป็นไฟล์ static (`output: 'export'`)
-ให้ Express ใน `Backend/Node.js` เสิร์ฟจากโฟลเดอร์ `out/` บนโดเมนเดียวกับ `/api`
+ให้ NestJS backend (`Backend/src/app.ts`) เสิร์ฟจากโฟลเดอร์ `out/` บนโดเมนเดียวกับ `/api`
 
 ## โครงสร้าง
 - `app/` หน้าเดียว (`page.jsx`), `layout.jsx` และ `globals.css` (Tailwind: สี/ฟอนต์ใน `@theme`, `icon` utility, animation)

@@ -1,8 +1,24 @@
-# Geofence API
+# CAMS API (NestJS)
 
-The API serves the frontend at `http://localhost:3000` and uses PostGIS as the
-only source of truth for geofence checks. Open the frontend from this address,
-not from a separate static server.
+NestJS 12 + TypeScript. The API serves both frontends at `http://localhost:3000`
+and uses PostGIS as the only source of truth for geofence checks. Open the
+frontend from this address, not from a separate static server.
+
+| Path | Role |
+| --- | --- |
+| `src/main.ts` | Entry: builds PostgreSQL, Redis, mailer and Student 360 from the environment, then listens |
+| `src/app.ts` | `createApp()`: JSON body limit, `/api` prefix, error filter, WebSocket adapter, static frontends |
+| `src/app.module.ts` | Root module: one Nest module per box of Figure 2.1, and the injection tokens |
+| `src/common/` | Injection tokens, `ApiError` (`{ error: CODE }` replies) and the exception filter |
+| `src/infra/` | `pg` pool, `ioredis` client, `nodemailer` |
+| `src/modules/*/` | `*.module.ts`, `*.controller.ts`, services, guards (`TeacherGuard`, `AdminGuard`), `teacher.gateway.ts` |
+
+Build and run outside Docker (PostgreSQL and Redis from `docker compose`):
+
+```powershell
+npm run build
+npm start
+```
 
 ## Run
 
@@ -62,8 +78,12 @@ Invoke-RestMethod http://localhost:3000/api/health
 ## Tests
 
 ```powershell
-node --test Backend/Node.test.js
+cd Backend
+npm test
 ```
+
+`npm test` compiles with `tsconfig.json` (app and tests, strict) and runs `node --test` on `dist/**/*.test.js`.
+`npm run build` uses `tsconfig.build.json`, which leaves the tests out. Each HTTP test starts the real Nest app with a fake pool and Redis (`src/testing.ts`).
 
 For an end-to-end check, scan an active session QR, enable GPS, and confirm the
 UI displays a status ending in `(PostGIS)`. The UI needs browser location

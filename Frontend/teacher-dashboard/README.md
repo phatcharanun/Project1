@@ -1,7 +1,7 @@
 # Teacher Dashboard (Next.js)
 
 หน้าผู้สอนและผู้ดูแลระบบ เขียนด้วย Next.js / React + TailwindCSS 4 แล้ว build เป็นไฟล์ static
-(`output: 'export'`, `basePath: '/teacher'`) ให้ Express ใน `Backend/Node.js` เสิร์ฟจาก `out/` ที่ `/teacher/`
+(`output: 'export'`, `basePath: '/teacher'`) ให้ NestJS backend (`Backend/src/app.ts`) เสิร์ฟจาก `out/` ที่ `/teacher/`
 
 ## โครงสร้าง
 - `app/` `page.jsx`, `layout.jsx`, `globals.css` (Tailwind)

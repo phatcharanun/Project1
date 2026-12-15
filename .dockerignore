@@ -1,6 +1,7 @@
 # Keeps the build context small and free of host builds: node_modules from Windows would break the Linux image.
 **/node_modules
 **/.next
+Backend/dist
 Frontend/student-pwa/out
 Frontend/teacher-dashboard/out
 .git

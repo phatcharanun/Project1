@@ -68,7 +68,7 @@ async function getDeviceKey() {
     return key;
 }
 
-// The exact text the server checks (Backend/modules/attendance/attendance.js scanMessage): change both together.
+// The exact text the server checks (Backend/src/modules/attendance/attendance.controller.ts scanMessage): change both together.
 export function scanMessage(scan) {
     return ['cams-scan-v2', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt,
         scan.qrToken ?? ''].join('|');

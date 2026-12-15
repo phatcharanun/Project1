@@ -28,7 +28,7 @@ test('trust score is 100% minus the risk score, with the failed factors', () => 
     assert.equal(describeScan({ status: 'FAILED', error: 'SESSION_NOT_FOUND' }), 'ไม่สำเร็จ: ไม่พบรอบเช็คชื่อนี้');
 });
 
-// Must match Backend/modules/attendance/attendance.js scanMessage, or every signature fails.
+// Must match Backend/src/modules/attendance/attendance.controller.ts scanMessage, or every signature fails.
 test('the signed scan text keeps the server format', () => {
     const scan = { id: 'a', studentId: '6610301000', sessionId, latitude: 13.7, longitude: 100.5, scannedAt: 1, qrToken: null };
     assert.equal(scanMessage(scan), `cams-scan-v2|a|6610301000|${sessionId}|13.7|100.5|1|`);

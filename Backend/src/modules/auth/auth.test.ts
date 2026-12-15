@@ -59,7 +59,7 @@ function createFakePool(devices) {
     };
 }
 
-async function startApp({ devices = [], student360 = createStudent360Mock({ emailDomain: 'cdti.ac.th' }) } = {}) {
+async function startApp({ devices = [] as any[], student360 = createStudent360Mock({ emailDomain: 'cdti.ac.th' }) } = {}) {
     const mails: any[] = [];
     const pool = createFakePool(devices);
     const redis = createFakeRedis();
@@ -76,7 +76,7 @@ async function startApp({ devices = [], student360 = createStudent360Mock({ emai
             headers: { 'content-type': 'application/json', cookie },
             body: JSON.stringify(body)
         });
-        return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') };
+        return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') ?? '' };
     };
     // Logs in with a fresh OTP; clears the resend cooldown so a test can log in again at once.
     const login = async (studentId, visitorId) => {
@@ -126,7 +126,7 @@ test('correct OTP logs in once and binds the first device as primary', async () 
     assert.deepEqual(ok.body, { student_id: '6610301000', device_verified: true, is_shared_device: false });
     assert.match(ok.cookie, /cams_session=.+HttpOnly/);
     assert.deepEqual(pool.devices, [{ external_user_id: '6610301000', device_fingerprint: phoneA }]);
-    const session = [...redis.store].find(([key]) => key.startsWith('session:'))[1];
+    const session = [...redis.store].find(([key]) => key.startsWith('session:'))![1];
     assert.deepEqual(JSON.parse(session), { studentId: '6610301000', deviceVerified: true, isSharedDevice: false });
 
     const reused = await post('/otp/verify', { student_id: '6610301000', code: codeFrom(mails[0]) });

@@ -4,7 +4,7 @@ import { createStudent360Client, Student360Error } from './client.js';
 
 // Records each request and answers with the next canned { status, body }.
 function fakeFetch(...replies) {
-    const calls = [];
+    const calls: any[] = [];
     const fetchImpl = async (url, options) => {
         calls.push({ url: new URL(url), ...options });
         const { status, body } = replies.shift();

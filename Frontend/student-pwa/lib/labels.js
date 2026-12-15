@@ -17,7 +17,7 @@ export const ATTENDANCE_REJECTIONS = {
     INVALID_ELAPSED_MS: 'เกินเวลาส่งข้อมูล'
 };
 
-// Thai names for the server's risk factors (Backend/modules/risk/score.js WEIGHTS): change both together.
+// Thai names for the server's risk factors (Backend/src/modules/risk/score.ts WEIGHTS): change both together.
 const RISK_FACTOR_LABELS = {
     GEOFENCE: 'ตำแหน่ง',
     QR: 'QR',

@@ -2,7 +2,7 @@
 
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-// Attendance QR: JSON {session_id, token} from the teacher screen (Backend/modules/teacher/teacher.js qrMessage),
+// Attendance QR: JSON {session_id, token} from the teacher screen (Backend/src/modules/teacher/teacher.util.ts qrMessage),
 // or a bare session UUID from older QR codes (token null). Anything else: null.
 export function parseAttendanceQr(text) {
     let sessionId = text.trim();

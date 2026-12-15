@@ -1,4 +1,4 @@
-// /api/teacher and /api/admin (Backend/modules/teacher, Backend/modules/admin), each with its own Bearer token.
+// /api/teacher and /api/admin (Backend/src/modules/teacher, Backend/src/modules/admin), each with its own Bearer token.
 // Login: shortcut until Microsoft SSO (teacher token from TEACHER_TOKENS, admin Email OTP to ADMIN_EMAILS).
 export const TOKEN_KEY = 'cams_teacher_token';
 export const ADMIN_TOKEN_KEY = 'cams_admin_token';

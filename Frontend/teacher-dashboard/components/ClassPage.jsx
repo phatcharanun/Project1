@@ -1,6 +1,6 @@
 'use client';
 
-// Page 2: Dynamic QR + live check-ins over the WebSocket /api/teacher/ws (Backend/modules/teacher/teacher.js).
+// Page 2: Dynamic QR + live check-ins over the WebSocket /api/teacher/ws (Backend/src/modules/teacher/teacher.gateway.ts).
 import { useEffect, useState } from 'react';
 import { api, TOKEN_KEY } from '@/lib/api';
 import { ui } from '@/lib/ui';

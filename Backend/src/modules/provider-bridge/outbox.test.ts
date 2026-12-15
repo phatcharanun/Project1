@@ -10,7 +10,7 @@ const row = (id) => ({
 
 // Pending rows come from `rows`; UPDATE calls are recorded.
 function fakePool(rows): any {
-    const updates = [];
+    const updates: any[] = [];
     return {
         updates,
         query: async (sql, params) => {
@@ -26,7 +26,7 @@ function fakePool(rows): any {
 
 test('sends each PASSED check-in once with its log_id as idempotency key, and marks it sent', async () => {
     const pool = fakePool([row('log-1'), row('log-2')]);
-    const calls = [];
+    const calls: any[] = [];
     const student360: any = { submitAttendance: async (record, key) => { calls.push([record, key]); return { transaction_id: `T-${key}` }; } };
     assert.equal(await createAttendanceOutbox({ pool, student360 }).flush(), 2);
     assert.deepEqual(calls.map(c => c[1]), ['log-1', 'log-2']);
@@ -40,7 +40,7 @@ test('sends each PASSED check-in once with its log_id as idempotency key, and ma
 test('a Student 360 failure leaves the row unsent for the next run', async () => {
     const pool = fakePool([row('log-1'), row('log-2')]);
     const student360: any = { submitAttendance: async () => { throw new Error('Student 360 unreachable'); } };
-    const warnings = [];
+    const warnings: any[] = [];
     const sent = await createAttendanceOutbox({ pool, student360, log: { warn: w => warnings.push(w) } }).flush();
     assert.equal(sent, 0);
     assert.equal(pool.updates.length, 0);

@@ -1,0 +1,5 @@
+// npm run build / Docker: the app only. tsconfig.json (editor, npm test) also covers the tests.
+{
+    "extends": "./tsconfig.json",
+    "exclude": ["src/**/*.test.ts", "src/testing.ts"]
+}

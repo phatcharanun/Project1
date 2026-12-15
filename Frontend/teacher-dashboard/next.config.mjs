@@ -1,4 +1,4 @@
-// Static export served by Express at /teacher (Backend/Node.js), on the same origin as /api.
+// Static export served by the NestJS backend at /teacher (Backend/src/app.ts), on the same origin as /api.
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: 'export',
