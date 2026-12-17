@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import PrivacyConsent from './PrivacyNotice';
 import { parseStudentEmail, requestOtp, STUDENT_EMAIL_DOMAIN, verifyOtp } from '@/lib/auth';
 
 const FORM = 'grid w-full gap-3';
@@ -9,9 +10,10 @@ const TEXT = '-mt-2 mb-2 text-[0.9rem]';
 const INPUT = 'min-h-12 w-full rounded-lg border border-[#dfe1e0] bg-white px-[18px] text-base text-ink focus:border-[#2563eb]';
 const PRIMARY = 'min-h-12 cursor-pointer rounded-lg bg-black px-[1.2rem] py-[0.7rem] text-base text-white hover:bg-[#222]';
 
-// Email OTP login. Remount it (new key) to start again from the email step.
+// Privacy Notice, then email OTP login. Remount it (new key) to start again from the notice.
+// The notice comes first: asking for an OTP already sends the student's IP, and the login its device fingerprint.
 export default function LoginScreen({ initialEmail = '', onLoggedIn }) {
-    const [step, setStep] = useState('email');
+    const [step, setStep] = useState('privacy');
     const [email, setEmail] = useState(initialEmail);
     const [otp, setOtp] = useState('');
     const [sentTo, setSentTo] = useState('');
@@ -57,9 +59,11 @@ export default function LoginScreen({ initialEmail = '', onLoggedIn }) {
     }
 
     return (
-        <section id="login-screen" aria-labelledby="login-title"
+        <section id="login-screen" aria-label="เข้าสู่ระบบ"
             className="hidden min-h-[inherit] flex-col items-center px-6 pb-8 pt-[72px] text-center in-[.logged-out]:flex">
-            <p className="mb-24 text-[1.6rem] font-[650]">For Students</p>
+            <p className={`${step === 'privacy' ? 'mb-6' : 'mb-24'} text-[1.6rem] font-[650]`}>For Students</p>
+
+            {step === 'privacy' && <PrivacyConsent onAccept={() => setStep('email')} />}
 
             <form id="login-email-step" className={FORM} onSubmit={handleEmail} noValidate hidden={step !== 'email'}>
                 <h1 id="login-title" className={TITLE}>Create an account</h1>
@@ -82,7 +86,6 @@ export default function LoginScreen({ initialEmail = '', onLoggedIn }) {
             </form>
 
             <p id="login-status" className="mt-3 min-h-[1.6em] text-[0.85rem] text-[#b42318]" role="status" aria-live="polite">{status}</p>
-            <p className="mt-2 text-[0.82rem] text-muted">By clicking continue, you agree to our <strong className="font-medium text-ink">Terms of Service</strong> and <strong className="font-medium text-ink">Privacy Policy</strong></p>
         </section>
     );
 }

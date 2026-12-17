@@ -45,7 +45,7 @@ function signed(body, signWith, after) {
 async function submit({ session = openSession as any, body = {}, cookie = `cams_session=${token}`,
     login = { studentId, deviceVerified: true, isSharedDevice: false, biometricAt: Date.now() } as any,
     conflict = null as string | null, path = '/api/attendance', signWith = deviceKey.privateKey as crypto.KeyObject | null,
-    after = {}, network = undefined as any } = {}) {
+    after = {}, network = undefined as any, consented = true } = {}) {
     const store = new Map([[`session:${hashToken(token)}`, JSON.stringify(login)]]);
     const inserts: any[] = [];
     const pool = {
@@ -54,6 +54,7 @@ async function submit({ session = openSession as any, body = {}, cookie = `cams_
                 inserts.push(params);
                 return { rowCount: conflict ? 0 : 1, rows: [] };
             }
+            if (sql.includes('FROM privacy_consent')) return { rowCount: consented ? 1 : 0, rows: [] };
             if (sql.startsWith('SELECT status')) return { rowCount: 1, rows: [{ status: conflict }] };
             return { rowCount: session ? 1 : 0, rows: session ? [session] : [] };
         }
@@ -237,6 +238,11 @@ test('needs an OTP login for the same student', async () => {
     // A session from the old passkey login has no device flags.
     assert.equal((await submit({ login: { studentId, credentialId: 'abc' } })).body.error, 'LOGIN_REQUIRED');
     assert.equal((await submit({ body: { student_id: '6610301999' } })).body.error, 'STUDENT_MISMATCH');
+});
+
+test('a check-in without consent to the Privacy Notice is refused and not logged', async () => {
+    const res = await submit({ consented: false });
+    assert.deepEqual([res.status, res.body.error, res.inserts.length], [403, 'CONSENT_REQUIRED', 0]);
 });
 
 test('rejects malformed scans', async () => {

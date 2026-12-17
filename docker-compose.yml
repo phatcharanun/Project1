@@ -23,6 +23,7 @@ services:
       - ./Backend/migrations/007_timezone_bangkok.sql:/docker-entrypoint-initdb.d/zz_007_timezone_bangkok.sql
       - ./Backend/migrations/008_teacher_review.sql:/docker-entrypoint-initdb.d/zz_008_teacher_review.sql
       - ./Backend/migrations/009_admin.sql:/docker-entrypoint-initdb.d/zz_009_admin.sql
+      - ./Backend/migrations/010_privacy_consent.sql:/docker-entrypoint-initdb.d/zz_010_privacy_consent.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -37,6 +38,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
+      TRUST_PROXY: ${TRUST_PROXY:-}
       NODE_ENV: ${NODE_ENV:-development}
       DB_HOST: postgres-postgis
       DB_PORT: 5432
@@ -66,7 +68,7 @@ services:
       redis-cache:
         condition: service_started
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000" # this computer only: the HTTPS reverse proxy on the host is the way in
 
   # 3. ระบบแคชความเร็วสูง (Redis สำหรับ Dynamic QR & Session)
   redis-cache:

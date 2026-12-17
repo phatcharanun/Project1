@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginScreen from './LoginScreen';
+import PrivacyConsent, { PrivacyText } from './PrivacyNotice';
 import ScanSection from './ScanSection';
 import {
-    getStudentId, LOGOUT_PENDING_KEY, STUDENT_EMAIL_DOMAIN, STUDENT_ID_KEY, verifyBiometrics
+    getStudentId, giveConsent, LOGOUT_PENDING_KEY, STUDENT_EMAIL_DOMAIN, STUDENT_ID_KEY, verifyBiometrics,
+    withdrawConsent
 } from '@/lib/auth';
 import {
     ATTENDANCE_RETRY_MS, attendanceProblemNow, countPendingScans, recordAttendance, REVIEWS_SEEN_KEY,
@@ -72,10 +74,13 @@ export default function StudentApp() {
         };
     }, []);
 
-    // body.logged-out (set before first paint by app/layout.jsx) shows the login screen instead of the app.
+    // Logged in, but the Privacy Notice is new or changed, or consent was withdrawn on another device.
+    const needsConsent = Boolean(loggedIn) && attendance.problem === 'CONSENT';
+
+    // body.logged-out (set before first paint by app/layout.jsx) shows the login or consent screen instead of the app.
     useEffect(() => {
-        if (loggedIn !== null) document.body.classList.toggle('logged-out', !loggedIn);
-    }, [loggedIn]);
+        if (loggedIn !== null) document.body.classList.toggle('logged-out', !loggedIn || needsConsent);
+    }, [loggedIn, needsConsent]);
 
     // Unread dot on the bell: a teacher decision newer than the last one seen on the notifications page.
     useEffect(() => {
@@ -179,12 +184,44 @@ export default function StudentApp() {
     async function logout() {
         const pending = await countPendingScans().catch(() => 0);
         const warning = pending ? `มี ${pending} รายการยังไม่ได้ส่ง จะส่งเมื่อกลับมาเข้าสู่ระบบด้วยบัญชีนี้ในเครื่องนี้\n` : '';
-        if (!confirm(`${warning}ต้องการออกจากระบบใช่หรือไม่?`)) return;
+        if (confirm(`${warning}ต้องการออกจากระบบใช่หรือไม่?`)) leaveApp();
+    }
+
+    function leaveApp() {
         localStorage.removeItem(STUDENT_ID_KEY);
         localStorage.setItem(LOGOUT_PENDING_KEY, '1');
         syncAttendance();
         openPage('home');
         setLoggedIn(false);
+    }
+
+    // The OTP login expired: log in again. Queued scans stay and are sent after.
+    function loginAgain() {
+        const studentId = getStudentId();
+        setLogin(current => ({ key: current.key + 1, email: studentId ? `${studentId}@${STUDENT_EMAIL_DOMAIN}` : '' }));
+        setLoggedIn(false);
+    }
+
+    async function handleConsent() {
+        try {
+            await giveConsent();
+        } catch (error) {
+            if (error.code !== 'LOGIN_REQUIRED') throw error;
+            loginAgain();
+            return;
+        }
+        setAttendance(current => ({ ...current, problem: null }));
+        syncAttendance();
+    }
+
+    async function handleWithdraw() {
+        if (!confirm('ถอนความยินยอมแล้วจะใช้แอปเช็คชื่อไม่ได้จนกว่าจะยินยอมอีกครั้ง และระบบจะพาคุณออกจากระบบ ข้อมูลที่เก็บไว้ก่อนหน้ายังอยู่\nต้องการถอนความยินยอมใช่หรือไม่?')) return;
+        try {
+            await withdrawConsent();
+            leaveApp();
+        } catch (error) {
+            alert(`ถอนความยินยอมไม่สำเร็จ: ${error.message}`);
+        }
     }
 
     async function handleBiometricVerify() {
@@ -196,11 +233,8 @@ export default function StudentApp() {
             alert('สแกนลายนิ้วมือผ่านเรียบร้อย! เข้าสู่ระบบสำเร็จ');
         } catch (error) {
             setBiometricStatus('ยืนยันตัวตนไม่สำเร็จ');
-            // The OTP login expired: log in again. Queued scans stay and are sent after.
             if (error.code === 'LOGIN_REQUIRED') {
-                const studentId = getStudentId();
-                setLogin(current => ({ key: current.key + 1, email: studentId ? `${studentId}@${STUDENT_EMAIL_DOMAIN}` : '' }));
-                setLoggedIn(false);
+                loginAgain();
                 return;
             }
             alert(error.name === 'NotAllowedError' ? 'การสแกนถูกยกเลิก หรือหมดเวลา' : `ยืนยันตัวตนล้มเหลว: ${error.message}`);
@@ -233,7 +267,14 @@ export default function StudentApp() {
             <div className={`relative mx-auto min-h-screen w-[min(100%,430px)] bg-white shadow-[0_0_40px_rgb(28_39_34/8%)] in-[.logged-out]:pb-0
                 min-[600px]:my-6 min-[600px]:min-h-[min(900px,calc(100vh-48px))] min-[600px]:overflow-hidden min-[600px]:rounded-[18px]
                 ${profilePage ? 'pb-0' : 'pb-[calc(74px+env(safe-area-inset-bottom))]'}`}>
-                <LoginScreen key={login.key} initialEmail={login.email} onLoggedIn={enterApp} />
+                {needsConsent ? (
+                    <div className="px-6 py-10 text-center">
+                        <PrivacyConsent onAccept={handleConsent}>
+                            <button type="button" onClick={logout}
+                                className="cursor-pointer px-[1.2rem] py-[0.7rem] text-[0.85rem] text-muted underline">ไม่ยินยอมและออกจากระบบ</button>
+                        </PrivacyConsent>
+                    </div>
+                ) : <LoginScreen key={login.key} initialEmail={login.email} onLoggedIn={enterApp} />}
 
                 <header className={`relative grid h-16 place-items-center bg-white text-ink ${loggedOutHidden}`}>
                     <button id="btn-back-from-scanner" type="button" onClick={goHome} aria-label="กลับหน้าหลัก" hidden={home}
@@ -337,6 +378,12 @@ export default function StudentApp() {
                             </ul>
                             <p id="attendance-empty" className="pl-28 pr-4 pt-1 text-muted" hidden={scans.length > 0}>ยังไม่มีประวัติการเช็คชื่อ</p>
                         </div>
+                        <details className="border-b border-[#ececec] p-4">
+                            <summary className="cursor-pointer text-[0.8rem] font-medium">ประกาศความเป็นส่วนตัวและความยินยอม</summary>
+                            <div className="mt-3"><PrivacyText /></div>
+                            <button type="button" onClick={handleWithdraw}
+                                className="mt-3 cursor-pointer py-2 text-[0.8rem] text-[#b42318] underline">ถอนความยินยอม</button>
+                        </details>
                         <button type="button" onClick={logout}
                             className="mt-auto cursor-pointer self-start p-4 text-[0.8rem] text-ink hover:text-[#b42318]">ออกจากระบบ</button>
                         <button type="button" onClick={goHome}

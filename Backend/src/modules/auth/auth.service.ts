@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Request, Response, CookieOptions } from 'express';
 import { AUTH_CONFIG, PG_POOL, REDIS } from '../../common/tokens.js';
+import { ApiError } from '../../common/api-error.js';
 import type { Queryable, RedisLike } from '../../common/types.js';
-import { hashToken, type AuthConfig } from './auth.util.js';
+import { hashToken, PRIVACY_VERSION, type AuthConfig } from './auth.util.js';
 
 // One academic year: a student logs in once per device; logout or an admin device reset ends it sooner.
 const SESSION_TTL_SECONDS = 365 * 24 * 60 * 60;
@@ -68,6 +69,31 @@ export class AuthService {
         const key = this.sessionKey(req);
         if (key) await this.redis.del(key);
         res.clearCookie(SESSION_COOKIE, this.cookieOptions);
+    }
+
+    // PDPA: the student accepted the current Privacy Notice and has not withdrawn.
+    async requireConsent(studentId: string) {
+        const result = await this.pool.query(
+            `SELECT 1 FROM privacy_consent
+             WHERE external_user_id = $1 AND notice_version = $2 AND withdrawn_at IS NULL`,
+            [studentId, PRIVACY_VERSION]
+        );
+        if (!result.rowCount) throw new ApiError(403, 'CONSENT_REQUIRED');
+    }
+
+    async saveConsent(studentId: string) {
+        await this.pool.query(
+            `INSERT INTO privacy_consent (external_user_id, notice_version) VALUES ($1, $2)
+             ON CONFLICT (external_user_id, notice_version) WHERE withdrawn_at IS NULL DO NOTHING`,
+            [studentId, PRIVACY_VERSION]
+        );
+    }
+
+    async withdrawConsent(studentId: string) {
+        await this.pool.query(
+            'UPDATE privacy_consent SET withdrawn_at = NOW() WHERE external_user_id = $1 AND withdrawn_at IS NULL',
+            [studentId]
+        );
     }
 
     async getActiveDevice(studentId: string): Promise<DeviceRow | null> {

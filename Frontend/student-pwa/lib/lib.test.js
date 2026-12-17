@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { scanMessage } from './attendance.js';
 import { describeScan, describeTrust, trustText } from './labels.js';
+import { PRIVACY_VERSION } from './privacy.js';
 import { httpUrl, parseAttendanceQr } from './qr.js';
 
 const sessionId = '275dcaae-0150-4c19-9d8f-897858459765';
@@ -32,4 +34,10 @@ test('trust score is 100% minus the risk score, with the failed factors', () => 
 test('the signed scan text keeps the server format', () => {
     const scan = { id: 'a', studentId: '6610301000', sessionId, latitude: 13.7, longitude: 100.5, scannedAt: 1, qrToken: null };
     assert.equal(scanMessage(scan), `cams-scan-v2|a|6610301000|${sessionId}|13.7|100.5|1|`);
+});
+
+// A different version on the server refuses every login with CONSENT_REQUIRED.
+test('the Privacy Notice version matches the server', () => {
+    const server = readFileSync(new URL('../../../Backend/src/modules/auth/auth.util.ts', import.meta.url), 'utf8');
+    assert.ok(server.includes(`PRIVACY_VERSION = '${PRIVACY_VERSION}'`));
 });

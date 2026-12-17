@@ -101,6 +101,7 @@ export class AttendanceController {
         if (login.studentId !== studentId) {
             throw new ApiError(403, 'STUDENT_MISMATCH');
         }
+        await this.auth.requireConsent(studentId);
 
         const found = await this.pool.query(
             `WITH scan AS (

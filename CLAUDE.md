@@ -36,6 +36,7 @@ cd Frontend/teacher-dashboard && npm run build && npm test                # dev 
 - **Code kept in sync across files:** any code comment that says "change both together" marks a pair. Examples:
   - `scanMessage`, in the frontend `lib/attendance.js` and the backend `attendance.controller.ts`.
   - The risk factor labels in `lib/labels.js` and `WEIGHTS` in `score.ts`.
+  - `PRIVACY_VERSION`, in the frontend `lib/privacy.js` and the backend `auth.util.ts`. Change it whenever the Privacy Notice text changes: every student is then asked for consent again.
 - **Risk factors:** a factor set to `null` means "not checked" and adds nothing to the score. An invalid QR gives `REJECTED`.
   - Statuses rank `REJECTED < FLAGGED < PASSED`. A later scan only upgrades the stored result.
 - **Context check scope:** only the campus IP check and impossible travel (above 50 km/h) are in scope. The ASN/VPN check is deferred.
@@ -49,4 +50,4 @@ cd Frontend/teacher-dashboard && npm run build && npm test                # dev 
 
 The target is the user's own server, using `docker compose`. `render.yaml`, `Frontend/student-pwa/vercel.json` and the root `index.html` are leftovers from Render, Vercel and GitHub Pages.
 
-Put a TLS reverse proxy in front of port 3000: WebAuthn, the service worker and geolocation all need HTTPS. Then set `TRUST_PROXY=1` so `client_ip` records the student's IP instead of the proxy's. `docker-compose.yml` does not pass `TRUST_PROXY` to the container yet.
+Put a TLS reverse proxy in front of port 3000: WebAuthn, the service worker and geolocation all need HTTPS. Then set `TRUST_PROXY=1` so `client_ip` records the student's IP instead of the proxy's. `docker-compose.yml` binds port 3000 to 127.0.0.1, so the proxy must run on the same host.

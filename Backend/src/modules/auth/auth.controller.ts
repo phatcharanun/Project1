@@ -13,7 +13,7 @@ import type { Queryable, RedisLike, SendMail } from '../../common/types.js';
 import type { Student360 } from '../provider-bridge/index.js';
 import { AuthService, type StudentSession } from './auth.service.js';
 import {
-    challengeOf, hashOtp, isVisitorId, loadSigningKey, otpPattern, studentIdPattern, type AuthConfig
+    challengeOf, hashOtp, isVisitorId, loadSigningKey, otpPattern, PRIVACY_VERSION, studentIdPattern, type AuthConfig
 } from './auth.util.js';
 
 const OTP_TTL_SECONDS = 300;
@@ -41,6 +41,11 @@ export class AuthController {
         return login;
     }
 
+    // The Privacy Notice version the student just accepted must be the current one.
+    private checkPrivacyVersion(body: any) {
+        if (body?.privacy_version !== PRIVACY_VERSION) throw new ApiError(400, 'CONSENT_REQUIRED');
+    }
+
     @Post('otp/request')
     @HttpCode(202)
     async requestOtp(@Body() body: any, @Req() req: Request) {
@@ -48,6 +53,7 @@ export class AuthController {
         if (typeof studentId !== 'string' || !studentIdPattern.test(studentId)) {
             throw new ApiError(400, 'INVALID_STUDENT_ID');
         }
+        this.checkPrivacyVersion(body);
         const ipKey = `otp:ip:${req.ip}`;
         const ipCount = await this.redis.incr(ipKey);
         if (ipCount === 1) await this.redis.expire(ipKey, 3600);
@@ -108,6 +114,7 @@ export class AuthController {
         if (!isVisitorId(visitorId)) {
             throw new ApiError(400, 'INVALID_VISITOR_ID');
         }
+        this.checkPrivacyVersion(body);
         const otpKey = `otp:${studentId}`;
         const triesKey = `otp:tries:${studentId}`;
         const stored = await this.redis.get(otpKey);
@@ -127,6 +134,8 @@ export class AuthController {
         }
 
         await this.redis.del(otpKey, triesKey);
+        // Saved only now: the OTP proves who accepted, and checkDevice stores the first personal data.
+        await this.auth.saveConsent(studentId);
         const device = await this.auth.checkDevice(studentId, visitorId, req.ip);
         await this.auth.startSession(res, { studentId, ...device });
         return {
@@ -142,6 +151,7 @@ export class AuthController {
     @HttpCode(200)
     async registerOptions(@Req() req: Request) {
         const login = await this.requireLogin(req);
+        await this.auth.requireConsent(login.studentId);
         if ((await this.auth.getActiveDevice(login.studentId))?.credential_id) {
             throw new ApiError(409, 'DEVICE_ALREADY_BOUND');
         }
@@ -288,6 +298,7 @@ export class AuthController {
             throw new ApiError(401, 'WEBAUTHN_VERIFICATION_FAILED');
         }
 
+        await this.auth.requireConsent(studentId);
         await this.pool.query(
             `UPDATE user_device SET sign_count = $1, last_ip = $2
              WHERE credential_id = $3 AND revoked_at IS NULL`,
@@ -310,6 +321,7 @@ export class AuthController {
             throw new ApiError(400, 'INVALID_PUBLIC_KEY');
         }
         const login = await this.requireLogin(req);
+        await this.auth.requireConsent(login.studentId);
         let saved;
         try {
             saved = await this.pool.query(
@@ -329,6 +341,24 @@ export class AuthController {
             throw new ApiError(409, 'DEVICE_KEY_MISMATCH');
         }
         return { registered: true };
+    }
+
+    // For a student already logged in when the notice is new or changed.
+    @Post('consent')
+    @HttpCode(200)
+    async consent(@Body() body: any, @Req() req: Request) {
+        this.checkPrivacyVersion(body);
+        await this.auth.saveConsent((await this.requireLogin(req)).studentId);
+        return { consented: true };
+    }
+
+    // Stops further collection and logs out. Attendance already recorded stays.
+    @Post('consent/withdraw')
+    @HttpCode(200)
+    async withdrawConsent(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+        await this.auth.withdrawConsent((await this.requireLogin(req)).studentId);
+        await this.auth.endSession(req, res);
+        return { consented: false };
     }
 
     // Profile page: name and status come from Student 360 (API 1), not from CAMS.

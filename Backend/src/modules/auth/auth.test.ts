@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { afterEach, test } from 'node:test';
 import { closeApps, startApp as listen } from '../../testing.js';
 import { createStudent360Mock } from '../provider-bridge/index.js';
-import { createAuthConfig } from './index.js';
+import { createAuthConfig, PRIVACY_VERSION } from './index.js';
 
 // In-memory stand-in for the ioredis commands auth.js uses (TTL ignored).
 function createFakeRedis() {
@@ -25,9 +25,14 @@ function createFakeRedis() {
 
 // In-memory stand-in for the user_device queries in auth.js (active rows only).
 function createFakePool(devices) {
+    const consents = new Set();
     return {
         devices,
+        consents,
         async query(sql, params) {
+            if (sql.includes('INSERT INTO privacy_consent')) consents.add(params[0]);
+            if (sql.includes('UPDATE privacy_consent')) consents.delete(params[0]);
+            if (sql.includes('privacy_consent')) return { rowCount: consents.has(params[0]) ? 1 : 0, rows: [] };
             if (sql.includes('INSERT INTO user_device') && sql.includes('signing_key')) {
                 const [studentId, key] = params;
                 if (devices.some(d => d.signing_key === key && d.external_user_id !== studentId)) {
@@ -74,7 +79,8 @@ async function startApp({ devices = [] as any[], student360 = createStudent360Mo
         const response = await fetch(`${base}/api/auth${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', cookie },
-            body: JSON.stringify(body)
+            // Every OTP call carries the accepted notice version, unless a test says otherwise.
+            body: JSON.stringify(path.startsWith('/otp/') ? { privacy_version: PRIVACY_VERSION, ...body } : body)
         });
         return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') ?? '' };
     };
@@ -233,6 +239,33 @@ test("asking for login options again does not cancel the student's own challenge
     const otherStudent = await post('/webauthn/login/verify', { student_id: '6610301002', response: signed(mine) });
     assert.equal(otherStudent.body.error, 'CHALLENGE_EXPIRED');
     assert.equal(redis.store.get(`auth:${mine}`), undefined, 'a challenge is used once, even by the wrong student');
+});
+
+test('consent: needed before an OTP, saved at login, and withdrawing it logs out', async () => {
+    const { post, login, pool, redis, mails } = await startApp();
+    const student = { student_id: '6610301000' };
+    for (const version of [null, 'old']) {
+        assert.equal((await post('/otp/request', { ...student, privacy_version: version })).body.error, 'CONSENT_REQUIRED');
+        assert.equal((await post('/otp/verify', { ...student, code: '123456', privacy_version: version })).body.error, 'CONSENT_REQUIRED');
+    }
+    assert.equal(mails.length, 0);
+    await post('/otp/request', student);
+    assert.equal(pool.consents.size, 0, 'asking for an OTP does not prove who accepted');
+
+    const { cookie } = await login('6610301000', phoneA);
+    assert.ok(pool.consents.has('6610301000'));
+    pool.consents.clear(); // a student logged in before the notice existed
+    const key = { public_key: newPublicKey() };
+    assert.equal((await post('/device-key', key, cookie)).body.error, 'CONSENT_REQUIRED');
+    assert.equal((await post('/webauthn/register/options', {}, cookie)).body.error, 'CONSENT_REQUIRED');
+    assert.equal((await post('/consent', { privacy_version: PRIVACY_VERSION })).body.error, 'LOGIN_REQUIRED');
+    assert.equal((await post('/consent', {}, cookie)).body.error, 'CONSENT_REQUIRED');
+    assert.equal((await post('/consent', { privacy_version: PRIVACY_VERSION }, cookie)).status, 200);
+    assert.equal((await post('/device-key', key, cookie)).status, 200);
+
+    assert.equal((await post('/consent/withdraw', {}, cookie)).status, 200);
+    assert.equal(pool.consents.size, 0);
+    assert.ok(![...redis.store.keys()].some(name => name.startsWith('session:')));
 });
 
 const newPublicKey = () => crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey

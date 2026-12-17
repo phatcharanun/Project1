@@ -5,6 +5,10 @@ export const otpPattern = /^\d{6}$/;
 // FingerprintJS visitorId: 32 hex characters.
 const visitorIdPattern = /^[0-9a-f]{32}$/;
 
+// Version of the Privacy Notice text in Frontend/student-pwa/lib/privacy.js: change both together.
+// A new version asks every student for consent again.
+export const PRIVACY_VERSION = '2026-12-16';
+
 export interface AuthConfig {
     rpID: string;
     rpName: string;
