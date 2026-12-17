@@ -28,7 +28,7 @@ function sign(body, key = deviceKey.privateKey) {
 }
 
 const openSession = {
-    course_id: 'CS101', existing_status: null, scanned_at: new Date(),
+    course_id: 'CS101', existing_status: null,
     active: true, scanned_in_time: true, sync_open: true, inside: true, signing_key: publicKey
 };
 afterEach(closeApps);
@@ -56,7 +56,7 @@ async function submit({ session = openSession as any, body = {}, cookie = `cams_
             }
             if (sql.includes('FROM privacy_consent')) return { rowCount: consented ? 1 : 0, rows: [] };
             if (sql.startsWith('SELECT status')) return { rowCount: 1, rows: [{ status: conflict }] };
-            return { rowCount: session ? 1 : 0, rows: session ? [session] : [] };
+            return { rowCount: session ? 1 : 0, rows: session ? [{ scanned_at: new Date(), ...session }] : [] };
         }
     };
     const redis: any = { get: async key => store.get(key) ?? null, del: async key => store.delete(key) };

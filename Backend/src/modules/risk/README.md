@@ -15,7 +15,7 @@ Part of the CORE SYSTEM (Modular Monolith, Figure 2.1). Other modules import onl
 ## Dynamic QR token
 
 - `sessionKey = HMAC-SHA256(QR_SECRET, "cams-qr-v1|" + session_id)`: one key per session, nothing stored in the DB.
-- `token = base64url(HMAC-SHA256(sessionKey, floor(time / 15 s)))`, first 16 characters (96 bits).
+- `token = base64url(HMAC-SHA256(sessionKey, floor(time / 10 s)))`, first 16 characters (96 bits).
 - `verify` accepts the current and the previous step, so a token works for 15 to 30 seconds.
   A photo of the QR sent to a friend stops working after that.
 
@@ -69,7 +69,7 @@ The weights are fixed for now (defaults in `score.ts`, admins change them on the
 ```powershell
 cd Backend
 npm run session -- CS101   # attendance_session from the Student 360 mock schedule, room polygon from geofence_config (npm run build first)
-npm run qr -- CS101        # QR page at http://127.0.0.1:4000 for the newest open CS101 session, new QR every 15 s 
+npm run qr -- CS101        # QR page at http://127.0.0.1:4000 for the newest open CS101 session, new QR every 10 s 
 ```
 
 `npm run session -- <course_code> <lat> <lng> [radius_m]` uses a circle instead of the room polygon.

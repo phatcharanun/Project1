@@ -4,15 +4,15 @@ import { createQrTokens } from './index.js';
 
 const SECRET = 'test-secret-that-is-at-least-32-bytes-long';
 const SESSION = '0b5c7a3e-1f2d-4c6b-9a8e-123456789abc';
-const STEP = 15000;
-const T0 = 1_800_000_000_000; // a step boundary: 1_800_000_000_000 / 15000 is whole
+const STEP = 10000;
+const T0 = 1_800_000_000_000; // a step boundary: 1_800_000_000_000 / 10000 is whole
 
 test('a token verifies in its own step and the next one, then expires', () => {
     const qr = createQrTokens(SECRET);
     const { token, expiresAt } = qr.issue(SESSION, T0 + 1000);
     assert.equal(expiresAt, T0 + STEP);
     assert.equal(qr.verify(SESSION, token, T0 + 1000), true);
-    assert.equal(qr.verify(SESSION, token, T0 + STEP + 14999), true);
+    assert.equal(qr.verify(SESSION, token, T0 + 2 * STEP - 1), true);
     assert.equal(qr.verify(SESSION, token, T0 + 2 * STEP), false);
     assert.equal(qr.verify(SESSION, token, T0 - 1), false);
 });

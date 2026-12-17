@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, loadFailed } from '@/lib/api';
 import { sessionLabel } from '@/lib/labels';
 import { ui } from '@/lib/ui';
+import ExportButton from './ExportButton';
 import PersonList from './PersonList';
 
 export default function MembersPage({ course, lastSession }) {
@@ -23,10 +24,8 @@ export default function MembersPage({ course, lastSession }) {
     }, [course.course_code, lastSession]);
 
     useEffect(() => {
-        if (!picked) {
-            setPeople([]);
-            return;
-        }
+        setPeople([]); // The export must never put the previous session's list in this session's file.
+        if (!picked) return;
         api(`/sessions/${picked}`).then(data => setPeople(data.attendance))
             .catch(loadFailed);
     }, [picked]);
@@ -47,6 +46,8 @@ export default function MembersPage({ course, lastSession }) {
                     </label>
                     <span>มา <strong>{present}</strong></span>
                     <span>ขาด <strong>{Math.max(course.total_students - present, 0)}</strong></span>
+                    <ExportButton course={course} people={people}
+                        at={sessions?.find(session => session.session_id === picked)?.opens_at} />
                 </div>
                 <PersonList people={people} empty="ยังไม่มีผู้เช็คชื่อ" />
                 <p className={ui.muted}>"ขาด" = จำนวนนักศึกษาทั้งหมดของวิชา ลบผู้ที่เช็คชื่อแล้ว (ยังไม่มีรายชื่อทั้งห้องจาก Student 360)</p>

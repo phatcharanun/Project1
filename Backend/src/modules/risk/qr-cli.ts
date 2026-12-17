@@ -1,4 +1,4 @@
-// Demo stand-in for the teacher screen until teacher login exists: shows the Dynamic QR, new every 15 s.
+// Demo stand-in for the teacher screen until teacher login exists: shows the Dynamic QR, new every 10 s.
 // Usage (from Backend/): npm run qr [-- <course_code | session_id>]   (none: the newest open session)
 // QR_SECRET must match the API's, so it is read from ../.env like docker compose does.
 import http from 'node:http';

@@ -41,7 +41,7 @@ cd Frontend/teacher-dashboard && npm run build && npm test                # dev 
   - Statuses rank `REJECTED < FLAGGED < PASSED`. A later scan only upgrades the stored result.
 - **Context check scope:** only the campus IP check and impossible travel (above 50 km/h) are in scope. The ASN/VPN check is deferred.
   - `CAMPUS_CIDRS` is empty until the school provides the ranges. Until then, the NETWORK check records the IP but does not score it.
-- **QR rotation:** the QR rotates every 15 s by decision. The SRS says 5–10 s; the SRS text is to be fixed, not the code.
+- **QR rotation:** the QR rotates every 10 s (SRS: 5–10 s). `DEFAULT_STEP_MS` in `risk/qr-token.ts`.
 - **Login:** Microsoft SSO is planned as the main login, with Email OTP as fallback. Only OTP exists today. Teachers log in with `TEACHER_TOKENS`, admins with `ADMIN_EMAILS` plus OTP.
 - **Secrets:** never commit `.env`. The DB password in `docker-compose.yml` is a dev default, so Postgres and Redis bind to 127.0.0.1 only.
 - **Concurrent edits:** other sessions often edit this repo at the same time. Check `git status` before editing, and do not revert changes you did not make.

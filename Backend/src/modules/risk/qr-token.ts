@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-const DEFAULT_STEP_MS = 15 * 1000;
+const DEFAULT_STEP_MS = 10 * 1000; // SRS: a new QR every 5-10 s
 const TOKEN_LENGTH = 16; // base64url chars = 96 bits of HMAC-SHA256
 
 export interface QrTokens {
