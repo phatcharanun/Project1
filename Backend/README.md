@@ -85,6 +85,10 @@ npm test
 `npm test` compiles with `tsconfig.json` (app and tests, strict) and runs `node --test` on `dist/**/*.test.js`.
 `npm run build` uses `tsconfig.build.json`, which leaves the tests out. Each HTTP test starts the real Nest app with a fake pool and Redis (`src/testing.ts`).
 
+`npm run load-test [-- 50 200 500]` runs that many students through the whole flow at once, step by step: OTP login, fingerprint (WebAuthn) registration, device key, fingerprint check, then the QR scan. It uses a separate API process on port 3100 with a throwaway database (`cams_load_test`), dropped at the end, and Redis database 15. It needs the Postgres and Redis containers. It runs on one computer, without Wi-Fi or the HTTPS proxy, and the fingerprint is a software authenticator.
+
+To test one part alone: `npm run load-test-login` runs only the login steps (OTP and fingerprint, no QR scan). `npm run load-test-QR` runs only the QR scan, with students already logged in. Both take the same student counts.
+
 For an end-to-end check, scan an active session QR, enable GPS, and confirm the
 UI displays a status ending in `(PostGIS)`. The UI needs browser location
 permission and HTTPS or localhost.

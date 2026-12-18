@@ -9,7 +9,10 @@
     "start": "node dist/main.js",
     "test": "tsc && node --test \"dist/**/*.test.js\"",
     "qr": "node dist/modules/risk/qr-cli.js",
-    "session": "node dist/scripts/demo-session.js"
+    "session": "node dist/scripts/demo-session.js",
+    "load-test": "tsc && node dist/scripts/load-test.js",
+    "load-test-QR": "tsc && node dist/scripts/load-test-QR.js",
+    "load-test-login": "tsc && node dist/scripts/load-test.js --login"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
