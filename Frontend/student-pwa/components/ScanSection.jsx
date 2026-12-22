@@ -111,11 +111,38 @@ export default function ScanSection({ hidden, panelClass, onScannerPage, onOpenS
     );
 }
 
+// Icon, colour and heading of the result card: only a passed check-in shows success.
+// The line under the heading (attendanceStatus) says what happened, so the headings do not repeat it.
+const TONES = {
+    success: { icon: '✓', color: 'bg-[#28a745]', text: 'text-[#28a745]', heading: 'สแกนสำเร็จ' },
+    warning: { icon: '!', color: 'bg-[#d97706]', text: 'text-[#b45309]', heading: 'ความเสี่ยงสูง' },
+    error: { icon: '✕', color: 'bg-[#dc3545]', text: 'text-[#dc3545]', heading: 'ไม่สำเร็จ' },
+    info: { icon: 'i', color: 'bg-[#6b7280]', text: 'text-[#374151]', heading: 'อ่าน QR แล้ว' }
+};
+
+function resultTone(result) {
+    if (result?.kind === 'error') return { ...TONES.error, heading: 'เกิดข้อผิดพลาดในการอ่าน' };
+    if (result?.kind !== 'attendance') return TONES.info;
+    const status = result.scan.status;
+    if (status === 'PASSED') return TONES.success;
+    if (status === 'FLAGGED') return TONES.warning;
+    if (status === 'REJECTED' || status === 'FAILED') return TONES.error;
+    return TONES.info; // PENDING: waiting for GPS or the server, or GPS failed (attendanceStatus says which).
+}
+
 function ScanResult({ result, attendanceStatus }) {
     const [copyLabel, setCopyLabel] = useState('คัดลอกข้อความ');
+    const card = useRef(null);
     useEffect(() => setCopyLabel('คัดลอกข้อความ'), [result]);
+    // The card opens below the camera: bring it into view, above the bottom menu (scroll-mb).
+    useEffect(() => {
+        if (!result) return;
+        const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        card.current?.scrollIntoView({ block: 'end', behavior: smooth ? 'smooth' : 'auto' });
+    }, [result]);
 
     const isError = result?.kind === 'error';
+    const tone = resultTone(result);
     const text = result?.kind === 'raw' ? result.text : isError ? result.message : '';
     const url = result?.kind === 'raw' ? httpUrl(text) : null;
 
@@ -129,12 +156,10 @@ function ScanResult({ result, attendanceStatus }) {
     }
 
     return (
-        <div id="qr-result-container" role="status" aria-live="polite" hidden={!result}
-            className="mt-[15px] flex animate-slide-up flex-col items-center justify-center rounded-xl bg-white/95 p-4 text-center shadow-[0_4px_15px_rgba(0,0,0,0.1)] sm:p-5">
-            <div className="relative inline-block size-[60px] animate-scale-in rounded-full bg-[#28a745] align-top text-[2.25rem] leading-[60px] text-white" aria-hidden="true">✓</div>
-            <div className={`mt-2.5 text-[1.2rem] font-bold ${isError ? 'text-[#dc3545]' : 'text-[#28a745]'}`}>
-                {isError ? 'เกิดข้อผิดพลาดในการอ่าน' : 'สแกนสำเร็จ'}
-            </div>
+        <div id="qr-result-container" ref={card} role="status" aria-live="polite" hidden={!result}
+            className="mt-[15px] flex scroll-mb-[calc(74px+env(safe-area-inset-bottom))] animate-slide-up flex-col items-center justify-center rounded-xl bg-white/95 p-4 text-center shadow-[0_4px_15px_rgba(0,0,0,0.1)] sm:p-5">
+            <div className={`relative inline-block size-[60px] animate-scale-in rounded-full align-top text-[2.25rem] font-bold leading-[60px] text-white ${tone.color}`} aria-hidden="true">{tone.icon}</div>
+            <div id="scan-heading" className={`mt-2.5 text-[1.2rem] font-bold ${tone.text}`}>{tone.heading}</div>
             {!isError && <p id="attendance-status" className="mt-1.5 font-semibold">{attendanceStatus}</p>}
             {result?.kind === 'attendance' ? (
                 <ScanDetails scan={result.scan} />

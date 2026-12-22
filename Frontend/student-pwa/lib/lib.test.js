@@ -30,6 +30,15 @@ test('trust score is 100% minus the risk score, with the failed factors', () => 
     assert.equal(describeScan({ status: 'FAILED', error: 'SESSION_NOT_FOUND' }), 'ไม่สำเร็จ: ไม่พบรอบเช็คชื่อนี้');
 });
 
+// A factor without a label shows its raw code (TRAVEL) to the student.
+test('every server risk factor has a Thai label', () => {
+    const server = readFileSync(new URL('../../../Backend/src/modules/risk/score.ts', import.meta.url), 'utf8');
+    const factors = [...server.match(/WEIGHTS[^{]*{([^}]*)}/)[1].matchAll(/^\s*(\w+):/gm)].map(match => match[1]);
+    assert.ok(factors.includes('TRAVEL'));
+    const text = trustText({ status: 'FLAGGED', riskScore: 1, reasons: factors });
+    for (const factor of factors) assert.ok(!text.includes(factor), `${factor} has no label: ${text}`);
+});
+
 // Must match Backend/src/modules/attendance/attendance.controller.ts scanMessage, or every signature fails.
 test('the signed scan text keeps the server format', () => {
     const scan = { id: 'a', studentId: '6610301000', sessionId, latitude: 13.7, longitude: 100.5, scannedAt: 1, qrToken: null };

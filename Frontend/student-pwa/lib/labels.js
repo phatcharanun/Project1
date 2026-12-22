@@ -23,7 +23,9 @@ const RISK_FACTOR_LABELS = {
     QR: 'QR',
     BIOMETRIC: 'ยืนยันตัวตน',
     DEVICE_KEY: 'อุปกรณ์',
-    TIME: 'เวลา'
+    TIME: 'เวลา',
+    NETWORK: 'เครือข่าย',
+    TRAVEL: 'ตำแหน่งเปลี่ยนเร็ว'
 };
 
 export const REVIEW_TEXT = { PASSED: 'อาจารย์อนุมัติการเช็คชื่อแล้ว', REJECTED: 'อาจารย์ตัดสินว่าการเช็คชื่อไม่ผ่าน' };
