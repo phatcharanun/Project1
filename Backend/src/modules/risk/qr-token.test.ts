@@ -7,13 +7,13 @@ const SESSION = '0b5c7a3e-1f2d-4c6b-9a8e-123456789abc';
 const STEP = 10000;
 const T0 = 1_800_000_000_000; // a step boundary: 1_800_000_000_000 / 10000 is whole
 
-test('a token verifies in its own step and the next one, then expires', () => {
+test('a token verifies only in its own step', () => {
     const qr = createQrTokens(SECRET);
     const { token, expiresAt } = qr.issue(SESSION, T0 + 1000);
     assert.equal(expiresAt, T0 + STEP);
     assert.equal(qr.verify(SESSION, token, T0 + 1000), true);
-    assert.equal(qr.verify(SESSION, token, T0 + 2 * STEP - 1), true);
-    assert.equal(qr.verify(SESSION, token, T0 + 2 * STEP), false);
+    assert.equal(qr.verify(SESSION, token, T0 + STEP - 1), true);
+    assert.equal(qr.verify(SESSION, token, T0 + STEP), false);
     assert.equal(qr.verify(SESSION, token, T0 - 1), false);
 });
 
@@ -32,7 +32,7 @@ test('a token is bound to its session and secret', () => {
 
 test('malformed input is rejected, not thrown', () => {
     const qr = createQrTokens(SECRET);
-    for (const token of [undefined, null, 123, '', 'short', 'x'.repeat(17)]) {
+    for (const token of [undefined, null, 123, '', 'short', 'x'.repeat(17), '\u0e01'.repeat(16)]) {
         assert.equal(qr.verify(SESSION, token, T0), false);
     }
     assert.equal(qr.verify(SESSION, qr.issue(SESSION, T0).token, NaN), false);

@@ -16,8 +16,9 @@ Part of the CORE SYSTEM (Modular Monolith, Figure 2.1). Other modules import onl
 
 - `sessionKey = HMAC-SHA256(QR_SECRET, "cams-qr-v1|" + session_id)`: one key per session, nothing stored in the DB.
 - `token = base64url(HMAC-SHA256(sessionKey, floor(time / 10 s)))`, first 16 characters (96 bits).
-- `verify` accepts the current and the previous step, so a token works for 15 to 30 seconds.
-  A photo of the QR sent to a friend stops working after that.
+- `verify` accepts only the step of the scan time, so a token stops working when the QR changes (10 s at most).
+  A photo of the QR scanned after that is REJECTED. A scan in the last moment before the change can also be
+  REJECTED because of network delay; scanning the new QR replaces that result.
 
 ```ts
 import { createQrTokens } from './risk/index.js';

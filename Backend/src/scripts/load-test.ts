@@ -208,8 +208,15 @@ const steps: Record<string, (student: Student, sessionId: string) => Promise<str
     }
 };
 
+// The QR dies when it changes: start a burst with at least half a step left, so it does not cross the change.
+async function waitForFreshQr() {
+    const left = qr.issue('').expiresAt - Date.now();
+    if (left < qr.stepMs / 2) await new Promise(resolve => setTimeout(resolve, left));
+}
+
 // Runs one step for every student at once. A student whose step fails skips the later steps.
 async function step(name: string, students: Student[], sessionId: string, expect = 'OK') {
+    if (name === 'QR scan') await waitForFreshQr();
     const started = performance.now();
     const replies = await Promise.all(students.map(async student => {
         const begin = performance.now();

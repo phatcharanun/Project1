@@ -108,9 +108,16 @@ async function scan(student: Student, sessionId: string) {
     }
 }
 
+// The QR dies when it changes: start a burst with at least half a step left, so it does not cross the change.
+async function waitForFreshQr() {
+    const left = qr.issue('').expiresAt - Date.now();
+    if (left < qr.stepMs / 2) await new Promise(resolve => setTimeout(resolve, left));
+}
+
 // Sends every scan at once; true when all PASSED and each student has exactly one row.
 async function run(pool: pg.Pool, label: string, scanners: Student[]) {
     const sessionId = await openSession(pool);
+    await waitForFreshQr();
     const started = performance.now();
     const replies = await Promise.all(scanners.map(student => scan(student, sessionId)));
     const seconds = (performance.now() - started) / 1000;

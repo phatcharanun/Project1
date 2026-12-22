@@ -76,6 +76,7 @@ export class AttendanceController {
     // becomes PASSED; a late or outside scan is FLAGGED for review, not refused.
     @Post()
     async checkIn(@Body() rawBody: any, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+        const receivedAt = Date.now();
         const body = rawBody ?? {};
         const {
             student_id: studentId, session_id: sessionId, latitude, longitude, elapsed_ms: elapsedMs
@@ -140,7 +141,8 @@ export class AttendanceController {
         // LIVE_MAX_ELAPSED_MS; check at server time instead once GPS is fast enough on real phones.
         const scannedAtMs = session.scanned_at.getTime();
         const { riskScore, status, reasons } = scoreScan({
-            QR: this.qr.verify(sessionId, body.qr_token, scannedAtMs),
+            // From the arrival time on the clock that issued the token, so a slow database cannot expire a good QR.
+            QR: this.qr.verify(sessionId, body.qr_token, receivedAt - elapsedMs),
             GEOFENCE: session.inside,
             // IP at sync time: a scan saved offline may arrive from another network (TIME flags it anyway).
             NETWORK: this.network(req.ip),

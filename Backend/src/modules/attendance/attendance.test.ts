@@ -36,7 +36,8 @@ afterEach(closeApps);
 // The scan the phone sends: signed by signWith (null: unsigned), then changed by `after` (tampering).
 function signed(body, signWith, after) {
     const full: any = {
-        ...scan, scan_id: crypto.randomUUID(), scanned_at: Date.now(), qr_token: qr.issue(scan.session_id).token, ...body
+        ...scan, scan_id: crypto.randomUUID(), scanned_at: Date.now(),
+        qr_token: qr.issue(scan.session_id, Date.now() - (body.elapsed_ms ?? scan.elapsed_ms)).token, ...body
     };
     if (signWith) full.signature = sign(full, signWith);
     return { ...full, ...after };
@@ -171,7 +172,8 @@ test('a check-in passes only with a valid signature by the registered device key
 });
 
 test('a check-in passes only with the Dynamic QR token shown at the scan time', async () => {
-    const stale = qr.issue(scan.session_id, Date.now() - 60_000).token;
+    // The QR shown just before the one on screen at the scan time.
+    const stale = qr.issue(scan.session_id, Date.now() - scan.elapsed_ms - qr.stepMs).token;
     const otherSession = qr.issue('00000000-0000-4000-8000-000000000002').token;
     for (const body of [{ qr_token: undefined }, { qr_token: stale }, { qr_token: otherSession }, { qr_token: 42 }]) {
         const res = await submit({ body });

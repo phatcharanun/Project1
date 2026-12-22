@@ -31,15 +31,16 @@ export function createQrTokens(secret: unknown, { stepMs = DEFAULT_STEP_MS } = {
         return { token: tokenAt(sessionId, counter), expiresAt: (counter + 1) * stepMs };
     }
 
-    // Accepts the current and the previous step only, so a token lives between 1 and 2 steps.
+    // Accepts only the token on screen at that time: once the QR changes, the old one is dead.
     function verify(sessionId: unknown, token: unknown, at = Date.now()) {
         if (typeof sessionId !== 'string' || typeof token !== 'string' || token.length !== TOKEN_LENGTH
             || !Number.isFinite(at)) {
             return false;
         }
-        const counter = Math.floor(at / stepMs);
         const given = Buffer.from(token);
-        return [counter, counter - 1].some((c) => crypto.timingSafeEqual(given, Buffer.from(tokenAt(sessionId, c))));
+        const expected = Buffer.from(tokenAt(sessionId, Math.floor(at / stepMs)));
+        // timingSafeEqual throws on different byte lengths (16 non-ASCII characters are more than 16 bytes).
+        return given.length === expected.length && crypto.timingSafeEqual(given, expected);
     }
 
     return { issue, verify, stepMs };
