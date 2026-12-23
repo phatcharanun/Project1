@@ -3,3 +3,6 @@ Backend/node_modules/
 .env.*
 !.env.example
 Backend/dist/
+__pycache__/
+# Volunteers' face photos for evaluate.py: never commit.
+FaceService/photos/

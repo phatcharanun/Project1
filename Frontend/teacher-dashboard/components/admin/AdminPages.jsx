@@ -1,11 +1,13 @@
 'use client';
 
-// Admin pages: #/admin/geofence (classroom polygon per course, drawn on geojson.io), #/admin/risk (risk weights),
+// Admin pages: #/admin/geofence (classroom polygon per course, drawn on geojson.io), #/admin/geofence2 (the same, placed on a map),
+// #/admin/risk (risk weights),
 // #/admin/devices (student device reset), #/admin/audit (audit log). Talks to /api/admin (Backend/src/modules/admin/admin.controller.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { ACTION_TEXT, adminError, areaText, dateTimeText, FACTOR_TEXT, mapUrl, STATUS_TEXT } from '@/lib/labels';
 import { statusClass, ui } from '@/lib/ui';
+import GeofenceMapPage from './GeofenceMapPage';
 
 const admin = (path, options = {}) => api(path, options, 'admin');
 
@@ -351,6 +353,7 @@ function AuditPage() {
 
 export const ADMIN_PAGES = {
     geofence: { label: 'ขอบเขตห้องเรียน', Page: GeofencePage },
+    geofence2: { label: 'ขอบเขตห้องเรียน 2', Page: GeofenceMapPage },
     risk: { label: 'เกณฑ์ความเสี่ยง', Page: RiskPage },
     devices: { label: 'รีเซ็ตอุปกรณ์', Page: DevicesPage },
     audit: { label: 'Audit Log', Page: AuditPage }

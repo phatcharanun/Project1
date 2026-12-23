@@ -7,9 +7,9 @@
 - `app/` หน้าเดียว (`page.jsx`), `layout.jsx` และ `globals.css` (Tailwind: สี/ฟอนต์ใน `@theme`, `icon` utility, animation)
 - สไตล์ทั้งหมดเป็น Tailwind class ใน component ไม่มีไฟล์ CSS แยกต่อหน้า
 - `components/` UI: `StudentApp.jsx` (หน้าหลัก, GPS, เมนู), `ScanSection.jsx` (กล้อง + jsQR + การ์ดผลสแกน),
-  `LoginScreen.jsx` (Email OTP), `ServiceWorker.jsx` (ลงทะเบียน `/sw.js`)
+  `FaceSection.jsx` (AI Face แบบทดลอง แสดงเมื่อเปิด Provider 2), `LoginScreen.jsx` (Email OTP), `ServiceWorker.jsx` (ลงทะเบียน `/sw.js`)
 - `lib/` logic ที่ไม่ผูกกับ UI: `attendance.js` (คิว IndexedDB, Key Storage, sync), `auth.js` (OTP, WebAuthn,
-  FingerprintJS), `geofence.js`, `qr.js`, `labels.js`
+  FingerprintJS), `geofence.js`, `qr.js`, `labels.js`, `face.js` (template ใบหน้าที่เข้ารหัส)
 - `public/pwa/` `manifest.json` และไอคอน
 - `scripts/build-sw.mjs` สร้าง Service Worker ด้วย Workbox (`generateSW`)
 

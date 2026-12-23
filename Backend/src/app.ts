@@ -32,6 +32,8 @@ export async function createApp(deps: AppDeps, { trustProxy, logger = false }: A
     });
     if (trustProxy) app.set('trust proxy', trustProxy);
 
+    // A face photo as base64; every other route keeps the small limit.
+    app.use('/api/face', express.json({ limit: '1mb' }));
     app.use(express.json({ limit: '16kb' }));
     // Body parser errors happen before Nest routes the request, so they are answered here.
     app.use((error: any, req: Request, res: Response, next: NextFunction) => {

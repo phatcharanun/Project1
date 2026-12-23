@@ -12,11 +12,12 @@ Thesis project: students check in by scanning a Dynamic QR, and the server score
   - `src/modules/auth`: login with Email OTP and WebAuthn, plus the device signing key.
   - `src/modules/attendance`: check-in, upsert and risk inputs.
   - `src/modules/risk`: Dynamic QR, `score.ts`, and the health/geofence check routes.
-  - `src/modules/provider-bridge`: Student 360 mock/live client, plus an outbox that sends PASSED rows.
+  - `src/modules/provider-bridge`: Student 360 mock/live client, plus an outbox that sends PASSED rows. Also Provider 2: the AI Face client and `/api/face`.
   - `src/modules/teacher`: teacher API and the WebSocket gateway at `/api/teacher/ws`.
   - `src/modules/admin`: admin API and the audit log.
 - `Frontend/student-pwa/`: Next.js static export, plus a Workbox service worker (`scripts/build-sw.mjs`). It is served at `/`.
 - `Frontend/teacher-dashboard/`: Next.js static export with `basePath: '/teacher'`.
+- `FaceService/`: Provider 2 (PoC), Python FastAPI + InsightFace. Optional, plugged in with `docker-compose.face.yml`; see its `README.md`.
 - Next.js here is a new version: read `Frontend/student-pwa/AGENTS.md` and `node_modules/next/dist/docs/` before writing Next code.
 
 ## Commands
@@ -24,6 +25,8 @@ Thesis project: students check in by scanning a Dynamic QR, and the server score
 ```
 docker compose up -d --build                                              # full stack on :3000 (needs .env, see .env.example)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d      # + adb reverse for a USB phone
+docker compose -f docker-compose.yml -f docker-compose.face.yml up -d --build   # + AI Face service (needs FACE_TEMPLATE_KEY)
+docker build --target test FaceService                                    # pytest, no model needed
 cd Backend && npm test                                                    # tsc + node:test, fake pool/redis
 cd Backend && npm run build && npm start                                  # without Docker (dist/)
 cd Frontend/student-pwa && npm run build && npm test
@@ -37,6 +40,8 @@ cd Frontend/teacher-dashboard && npm run build && npm test                # dev 
   - `scanMessage`, in the frontend `lib/attendance.js` and the backend `attendance.controller.ts`.
   - The risk factor labels in `lib/labels.js` and `WEIGHTS` in `score.ts`.
   - `PRIVACY_VERSION`, in the frontend `lib/privacy.js` and the backend `auth.util.ts`. Change it whenever the Privacy Notice text changes: every student is then asked for consent again.
+  - `FACE_CONSENT_VERSION`, in the frontend `lib/privacy.js` and the backend `face.controller.ts`.
+- **AI Face stores nothing on the server:** no photo, embedding or template in PostgreSQL, Redis, a file or a log. The phone keeps the sealed template. The result does not touch the check-in or `score.ts`.
 - **Risk factors:** a factor set to `null` means "not checked" and adds nothing to the score. An invalid QR gives `REJECTED`.
   - Statuses rank `REJECTED < FLAGGED < PASSED`. A later scan only upgrades the stored result.
 - **Context check scope:** only the campus IP check and impossible travel (above 50 km/h) are in scope. The ASN/VPN check is deferred.

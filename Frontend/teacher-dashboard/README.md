@@ -6,8 +6,9 @@
 ## โครงสร้าง
 - `app/` `page.jsx`, `layout.jsx`, `globals.css` (Tailwind)
 - `components/` `TeacherApp.jsx` (router แบบ hash `#/...`, แถบบน), `LoginPage.jsx`, `HomePage.jsx` (รายวิชา + ตารางสอน),
-  `ClassPage.jsx` (Dynamic QR ผ่าน WebSocket), `MembersPage.jsx`, `ReviewPage.jsx`, `admin/AdminPages.jsx`
-- `lib/` `api.js` (Bearer token ใน sessionStorage), `labels.js`, `timetable.js`, `ui.js` (ชุด class ที่ใช้ซ้ำ)
+  `ClassPage.jsx` (Dynamic QR ผ่าน WebSocket), `MembersPage.jsx`, `ReviewPage.jsx`, `admin/AdminPages.jsx`,
+  `admin/GeofenceMapPage.jsx` (วางกรอบห้องเรียนบนแผนที่ Leaflet + OpenStreetMap)
+- `lib/` `api.js` (Bearer token ใน sessionStorage), `labels.js`, `timetable.js`, `rect.js` (กรอบห้อง ↔ GeoJSON), `ui.js` (ชุด class ที่ใช้ซ้ำ)
 - `public/pwa/` `manifest.json` และไอคอน, `public/sw.js` Service Worker
 
 ## คำสั่ง

@@ -36,7 +36,7 @@ const db = {
 
 const loginOnly = process.argv.includes('--login');
 const args = process.argv.slice(2).filter(arg => arg !== '--login');
-const levels = args.length ? args.map(Number) : [50, 200, 500, 1000];
+const levels = args.length ? args.map(Number) : [50, 200, 500, 1000, 1500,2000,3000, 5000];
 if (!levels.every(level => Number.isInteger(level) && level >= 1 && level <= 5000)) {
     console.error('Usage: npm run load-test [-- <students 1-5000> ...]');
     process.exit(1);

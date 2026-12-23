@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import FaceSection from './FaceSection';
 import LoginScreen from './LoginScreen';
 import PrivacyConsent, { PrivacyText } from './PrivacyNotice';
 import ScanSection from './ScanSection';
@@ -12,6 +13,7 @@ import {
     ATTENDANCE_RETRY_MS, attendanceProblemNow, countPendingScans, recordAttendance, REVIEWS_SEEN_KEY,
     subscribeAttendance, syncAttendance
 } from '@/lib/attendance';
+import { deleteFaceTemplate, isFaceEnabled } from '@/lib/face';
 import { checkGeofence, DEFAULT_MAP_URL, getPosition, mapUrl } from '@/lib/geofence';
 import { dateTime, describeScan, describeTrust, REVIEW_TEXT } from '@/lib/labels';
 import { parseAttendanceQr } from '@/lib/qr';
@@ -42,6 +44,7 @@ export default function StudentApp() {
     const [attendanceStatus, setAttendanceStatus] = useState('');
     const [biometricStatus, setBiometricStatus] = useState('พร้อมใช้งาน');
     const [profile, setProfile] = useState({ name: '-', studentId: '' });
+    const [faceEnabled, setFaceEnabled] = useState(false);
 
     // Mutable scan flow state, read by handlers kept across renders (GPS and camera callbacks).
     const flow = useRef({ session: null, pending: false, gpsBusy: false, geofenceSeq: 0 });
@@ -65,6 +68,7 @@ export default function StudentApp() {
             if (attendanceProblemNow() === 'SERVER') syncAttendance();
         }, ATTENDANCE_RETRY_MS);
         syncAttendance();
+        isFaceEnabled().then(setFaceEnabled);
         return () => {
             unsubscribe();
             window.removeEventListener('online', onOnline);
@@ -218,6 +222,7 @@ export default function StudentApp() {
         if (!confirm('ถอนความยินยอมแล้วจะใช้แอปเช็คชื่อไม่ได้จนกว่าจะยินยอมอีกครั้ง และระบบจะพาคุณออกจากระบบ ข้อมูลที่เก็บไว้ก่อนหน้ายังอยู่\nต้องการถอนความยินยอมใช่หรือไม่?')) return;
         try {
             await withdrawConsent();
+            await deleteFaceTemplate(); // The server ended the face consent too.
             leaveApp();
         } catch (error) {
             alert(`ถอนความยินยอมไม่สำเร็จ: ${error.message}`);
@@ -354,6 +359,9 @@ export default function StudentApp() {
                         </div>
                         <p className="mt-1.5 text-[0.62rem]" aria-live="polite">สถานะ: <strong id="biometric-status" className="font-[550]">{biometricStatus}</strong></p>
                     </section>
+
+                    {/* Provider 2 (PoC). Rendered on the home page only: leaving it stops the front camera. */}
+                    {faceEnabled && loggedIn && home && <FaceSection onLoginRequired={loginAgain} />}
 
                     <section id="profile" className="flex min-h-[calc(100dvh-64px)] flex-col text-[0.85rem]" aria-label="ข้อมูลส่วนตัว" hidden={!profilePage}>
                         <dl>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { layoutCourses, toColumn } from './timetable.js';
 import { lateText } from './labels.js';
 import { attendanceCsv, csvName } from './csv.js';
+import { rectFrom, rectPolygon } from './rect.js';
 
 test('overlapping courses go to separate timetable rows', () => {
     const { placed, rowCount } = layoutCourses([
@@ -35,4 +36,21 @@ test('the CSV opens in Excel: BOM, Thai time, quoted commas, no formulas', () =>
     assert.equal(csv.split('\r\n')[1], '6610301000,"\'=HYPERLINK(""x"")",⚠ ความเสี่ยงสูง,2026-12-17 08:30:00,'
         + '2026-12-17 08:30:05,0.45,"อยู่นอกพื้นที่ห้อง, สแกนนอกเวลา/ส่งช้า",');
     assert.equal(csvName('CS101', '2026-12-17T01:30:00Z'), 'attendance_CS101_2026-12-17_0830.csv');
+});
+
+test('a classroom frame turns into a closed polygon and back', () => {
+    const at = { lat: 13.7672, lng: 100.5143 };
+    const [sw, se, ne] = rectPolygon({ ...at, width: 8, length: 20, angle: 0 }).coordinates[0];
+    assert.ok(sw[0] < se[0] && se[1] < ne[1], 'width east-west, length north-south');
+    // Clockwise: the east side goes down.
+    const turned = rectPolygon({ ...at, width: 8, length: 20, angle: 30 }).coordinates[0];
+    assert.ok(turned[1][1] < turned[0][1]);
+    for (const angle of [-60, 0, 27.5, 89]) {
+        const polygon = rectPolygon({ ...at, width: 8, length: 20, angle });
+        assert.deepEqual(polygon.coordinates[0][0], polygon.coordinates[0][4]);
+        assert.deepEqual(rectFrom(polygon), { ...at, width: 8, length: 20, angle });
+    }
+    // Drawn by hand: the default geofence has five corners, the other is a skewed box.
+    assert.equal(rectFrom({ coordinates: [[[0, 0], [2, 0], [3, 1], [1, 2], [0, 1], [0, 0]]] }), null);
+    assert.equal(rectFrom({ coordinates: [[[0, 0], [0.001, 0], [0.002, 0.001], [0.001, 0.001], [0, 0]]] }), null);
 });

@@ -38,7 +38,7 @@ function openAttendanceDb() {
 }
 
 // Resolves on transaction complete, so a saved scan is really stored.
-async function withStore(name, mode, run) {
+export async function withStore(name, mode, run) {
     const db = await openAttendanceDb();
     return new Promise((resolve, reject) => {
         const transaction = db.transaction(name, mode);

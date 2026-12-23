@@ -1,4 +1,5 @@
 import { createStudent360Client, Student360Error, type Student360 } from './client.js';
+import { createFaceProvider, type FaceProvider } from './face.js';
 import { createStudent360Mock } from './mock.js';
 import { createAttendanceOutbox } from './outbox.js';
 import { mockCourses, mockStudentNames, mockStudents, type MockCourse } from './mock-data.js';
@@ -23,6 +24,6 @@ export function createStudent360(env: NodeJS.ProcessEnv): Student360 {
 }
 
 export {
-    createAttendanceOutbox, createStudent360Mock, Student360Error, mockCourses, mockStudentNames, mockStudents,
-    type MockCourse, type Student360
+    createAttendanceOutbox, createFaceProvider, createStudent360Mock, Student360Error, mockCourses, mockStudentNames, mockStudents,
+    type FaceProvider, type MockCourse, type Student360
 };

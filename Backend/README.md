@@ -89,6 +89,15 @@ npm test
 
 To test one part alone: `npm run load-test-login` runs only the login steps (OTP and fingerprint, no QR scan). `npm run load-test-QR` runs only the QR scan, with students already logged in. Both take the same student counts.
 
+Save a load-test run and generate an SVG chart comparing p50, p95, and maximum response times for each flow step:
+
+```powershell
+npm run load-test -- 50 200 500 2>&1 | Tee-Object load-test-results.txt
+npm run load-test-chart -- load-test-results.txt load-test-chart.svg
+```
+
+Open `load-test-chart.svg` in a browser to view the chart. The chart uses measured values from the saved test output; failed steps are highlighted in red.
+
 For an end-to-end check, scan an active session QR, enable GPS, and confirm the
 UI displays a status ending in `(PostGIS)`. The UI needs browser location
 permission and HTTPS or localhost.

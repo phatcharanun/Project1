@@ -4,7 +4,7 @@ import { createMailer } from './infra/mailer.js';
 import { createRedis } from './infra/redis.js';
 import { parseAdminEmails } from './modules/admin/index.js';
 import { createAuthConfig } from './modules/auth/index.js';
-import { createStudent360 } from './modules/provider-bridge/index.js';
+import { createFaceProvider, createStudent360 } from './modules/provider-bridge/index.js';
 import { createNetworkCheck, createQrTokens } from './modules/risk/index.js';
 import { parseTeacherTokens } from './modules/teacher/index.js';
 import type { RedisLike } from './common/types.js';
@@ -22,6 +22,7 @@ const app = await createApp({
     sendMail: createMailer(env),
     config: createAuthConfig(env),
     student360: createStudent360(env),
+    face: createFaceProvider(env),
     qr: createQrTokens(env.QR_SECRET),
     network: createNetworkCheck(env.CAMPUS_CIDRS),
     teacherTokens,

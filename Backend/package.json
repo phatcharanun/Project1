@@ -12,7 +12,8 @@
     "session": "node dist/scripts/demo-session.js",
     "load-test": "tsc && node dist/scripts/load-test.js",
     "load-test-QR": "tsc && node dist/scripts/load-test-QR.js",
-    "load-test-login": "tsc && node dist/scripts/load-test.js --login"
+    "load-test-login": "tsc && node dist/scripts/load-test.js --login",
+    "load-test-chart": "tsc && node dist/scripts/load-test-chart.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

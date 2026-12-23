@@ -12,6 +12,8 @@
 | `outbox.ts` | ส่งผลเช็คชื่อ PASSED ไป API 3 ส่งไม่ได้จะลองใหม่รอบถัดไป |
 | `outbox.service.ts`, `provider-bridge.module.ts` | Nest module ที่รัน outbox ทุก 30 วินาที |
 | `outbox.test.ts` | ทดสอบ outbox |
+| `face.ts`, `face.controller.ts` | Provider 2 (PoC): เรียก `FaceService/` และ route `/api/face` ไม่เกี่ยวกับ Student 360 |
+| `face.test.ts` | ทดสอบ Provider 2 |
 
 ## API ตามเอกสาร API.pdf
 

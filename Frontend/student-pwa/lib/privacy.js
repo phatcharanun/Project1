@@ -2,7 +2,7 @@
 // The server keeps the real record (privacy_consent); localStorage only decides when to show the notice.
 
 // Same value as PRIVACY_VERSION in Backend/src/modules/auth/auth.util.ts: change both together, whenever the text changes.
-export const PRIVACY_VERSION = '2026-12-16';
+export const PRIVACY_VERSION = '2026-12-22';
 
 export const PRIVACY_SECTIONS = [
     {
@@ -13,7 +13,8 @@ export const PRIVACY_SECTIONS = [
             'รหัสระบุอุปกรณ์ (device fingerprint) และกุญแจสาธารณะของอุปกรณ์',
             'รหัสนักศึกษา อีเมลสถาบัน และประวัติการเข้าเรียน'
         ],
-        note: 'ลายนิ้วมือและใบหน้าอยู่ในเครื่องของคุณเท่านั้น ระบบไม่ได้รับและไม่ได้เก็บ'
+        note: 'ลายนิ้วมือและใบหน้าที่ใช้ปลดล็อกเครื่องอยู่ในเครื่องของคุณเท่านั้น ระบบไม่ได้รับและไม่ได้เก็บ'
+            + ' ส่วนการยืนยันใบหน้าด้วย AI (ทดลอง) เป็นทางเลือก และขอความยินยอมแยกต่างหาก'
     },
     {
         title: 'วัตถุประสงค์',
@@ -36,6 +37,18 @@ export const PRIVACY_SECTIONS = [
             'หากไม่ยินยอม จะใช้แอปนี้เช็คชื่อไม่ได้ กรุณาแจ้งอาจารย์ผู้สอนเพื่อเช็คชื่อด้วยวิธีอื่น'
         ]
     }
+];
+
+// Explicit consent for the AI Face provider (PoC), asked before the first photo.
+// Same value as FACE_CONSENT_VERSION in Backend/src/modules/provider-bridge/face.controller.ts: change both together,
+// whenever the text changes.
+export const FACE_CONSENT_VERSION = 'FACE-2026-12-22';
+
+export const FACE_CONSENT_ITEMS = [
+    'ภาพใบหน้าของคุณจะถูกส่งไปที่เซิร์ฟเวอร์ CAMS เพื่อเปรียบเทียบด้วย AI แล้วลบทันที ไม่บันทึกลงฐานข้อมูลหรือไฟล์',
+    'ข้อมูลจำลองใบหน้า (embedding) ถูกเข้ารหัสและเก็บในเครื่องนี้เท่านั้น',
+    'เป็นการทดลอง ไม่มีผลต่อการเช็คชื่อหรือคะแนนประเมิน ไม่ยินยอมก็เช็คชื่อได้ตามปกติ',
+    'ลบข้อมูลใบหน้าและถอนความยินยอมได้ทุกเมื่อด้วยปุ่ม "ลบข้อมูลใบหน้า"'
 ];
 
 const consentKey = studentId => `cams_privacy_${studentId}`;

@@ -1,14 +1,14 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import {
-    ADMIN_EMAILS, AUTH_CONFIG, NETWORK_CHECK, OUTBOX_INTERVAL_MS, PG_POOL, QR_TOKENS, REDIS, SEND_MAIL, STUDENT360,
-    TEACHER_TOKENS
+    ADMIN_EMAILS, AUTH_CONFIG, FACE_PROVIDER, NETWORK_CHECK, OUTBOX_INTERVAL_MS, PG_POOL, QR_TOKENS, REDIS, SEND_MAIL,
+    STUDENT360, TEACHER_TOKENS
 } from './common/tokens.js';
 import type { Queryable, RedisLike, SendMail } from './common/types.js';
 import { AdminModule } from './modules/admin/index.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuthModule, createAuthConfig, type AuthConfig } from './modules/auth/index.js';
 import { ProviderBridgeModule } from './modules/provider-bridge/provider-bridge.module.js';
-import type { Student360 } from './modules/provider-bridge/index.js';
+import type { FaceProvider, Student360 } from './modules/provider-bridge/index.js';
 import { RiskModule } from './modules/risk/risk.module.js';
 import type { NetworkCheck, QrTokens } from './modules/risk/index.js';
 import { TeacherModule } from './modules/teacher/index.js';
@@ -20,6 +20,8 @@ export interface AppDeps {
     sendMail?: SendMail;
     config?: AuthConfig;
     student360?: Student360;
+    // Provider 2 (AI Face); null or left out: unplugged.
+    face?: FaceProvider | null;
     qr?: QrTokens;
     network?: NetworkCheck;
     teacherTokens?: Map<string, string>;
@@ -38,6 +40,7 @@ export class AppModule {
             [SEND_MAIL, deps.sendMail ?? null],
             [AUTH_CONFIG, deps.config ?? createAuthConfig({})],
             [STUDENT360, deps.student360 ?? null],
+            [FACE_PROVIDER, deps.face ?? null],
             [QR_TOKENS, deps.qr ?? null],
             [NETWORK_CHECK, deps.network ?? (() => null)],
             [TEACHER_TOKENS, deps.teacherTokens ?? new Map()],

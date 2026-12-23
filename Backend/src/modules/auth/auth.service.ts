@@ -72,27 +72,30 @@ export class AuthService {
     }
 
     // PDPA: the student accepted the current Privacy Notice and has not withdrawn.
-    async requireConsent(studentId: string) {
+    // The AI Face provider passes its own consent version and error code.
+    async requireConsent(studentId: string, version = PRIVACY_VERSION, error = 'CONSENT_REQUIRED') {
         const result = await this.pool.query(
             `SELECT 1 FROM privacy_consent
              WHERE external_user_id = $1 AND notice_version = $2 AND withdrawn_at IS NULL`,
-            [studentId, PRIVACY_VERSION]
+            [studentId, version]
         );
-        if (!result.rowCount) throw new ApiError(403, 'CONSENT_REQUIRED');
+        if (!result.rowCount) throw new ApiError(403, error);
     }
 
-    async saveConsent(studentId: string) {
+    async saveConsent(studentId: string, version = PRIVACY_VERSION) {
         await this.pool.query(
             `INSERT INTO privacy_consent (external_user_id, notice_version) VALUES ($1, $2)
              ON CONFLICT (external_user_id, notice_version) WHERE withdrawn_at IS NULL DO NOTHING`,
-            [studentId, PRIVACY_VERSION]
+            [studentId, version]
         );
     }
 
-    async withdrawConsent(studentId: string) {
+    // Without a version: every consent of the student, the face one included.
+    async withdrawConsent(studentId: string, version: string | null = null) {
         await this.pool.query(
-            'UPDATE privacy_consent SET withdrawn_at = NOW() WHERE external_user_id = $1 AND withdrawn_at IS NULL',
-            [studentId]
+            `UPDATE privacy_consent SET withdrawn_at = NOW()
+             WHERE external_user_id = $1 AND withdrawn_at IS NULL AND ($2::text IS NULL OR notice_version = $2)`,
+            [studentId, version]
         );
     }
 
