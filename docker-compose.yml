@@ -40,7 +40,7 @@ services:
     environment:
       PORT: 3000
       TRUST_PROXY: ${TRUST_PROXY:-}
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production} # development prints OTP codes to the log: never on the server
       DB_HOST: postgres-postgis
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-cams_admin}
@@ -82,6 +82,44 @@ services:
       - "127.0.0.1:6379:6379" # this computer only: Redis has no password and holds the login sessions
     volumes:
       - redisdata:/data
+
+  # 4. สำรองฐานข้อมูลวันละครั้งลง ./backups เก็บย้อนหลังประมาณ 1 เดือน (วิธีกู้คืน: Backend/README.md)
+  # On the same disk as the database: copy ./backups to another machine as well.
+  db-backup:
+    image: postgis/postgis:15-3.3 # pg_dump must match the server version
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Asia/Bangkok
+      PGHOST: postgres-postgis
+      PGUSER: ${POSTGRES_USER:-cams_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-cams_1234}
+      PGDATABASE: ${POSTGRES_DB:-cams_db}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      postgres-postgis:
+        condition: service_healthy
+    # One file per day of the month, replaced a month later, and only once the new dump is complete.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        umask 077
+        while true; do
+          if pg_dump -Fc -f /backups/partial && mv /backups/partial "/backups/cams_day$$(date +%d).dump"; then
+            echo "$$(date '+%F %T') backup done"
+            sleep 86400
+          else
+            echo "$$(date '+%F %T') backup FAILED, next try in 10 minutes" >&2
+            sleep 600
+          fi
+        done
+    # "unhealthy" in docker compose ps: no backup in the last 25 hours.
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'cams_*.dump' -mmin -1500 | grep -q ."]
+      interval: 1m
+      start_period: 1m
 
 volumes:
   pgdata:

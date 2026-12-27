@@ -7,3 +7,5 @@ Frontend/teacher-dashboard/out
 .git
 .env
 .env.*
+# Database backups: personal data.
+backups

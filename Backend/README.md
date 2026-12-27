@@ -34,6 +34,28 @@ PostgreSQL data volume is first created. The init script also seeds a default
 geofence using the polygon previously configured in the frontend. On an existing
 database, apply the `geofence_config` table and seed insert from `init.sql`.
 
+On your own computer set `NODE_ENV=development` in `.env`: the OTP is then printed to the API log when `SMTP_HOST`
+is empty. Leave `NODE_ENV` empty on the server (production): it needs `OTP_PEPPER` and `SMTP_*`.
+
+## Database backup
+
+The `db-backup` service writes `backups/cams_day<01-31>.dump` when it starts and then once a day. Each file is
+replaced a month later. `docker compose ps` shows the service as `unhealthy` when the last 25 hours have no backup.
+The folder is on the same disk as the database and holds personal data: copy it to another machine that only you
+can read. Redis is not in it: after losing Redis, students only have to log in again.
+
+Restore, here from the backup of the 27th. The current database is kept as `cams_db_old`:
+
+```powershell
+docker compose stop geofence-api
+docker compose exec db-backup psql -d postgres -c "ALTER DATABASE cams_db RENAME TO cams_db_old"
+docker compose exec db-backup pg_restore --create --exit-on-error -d postgres /backups/cams_day27.dump
+docker compose start geofence-api
+```
+
+On a new server with an empty volume the steps are the same. A backup older than a migration in
+`Backend/migrations/` needs that migration applied again after the restore.
+
 ## QR payload
 
 The attendance QR must contain either the session UUID directly:

@@ -6,3 +6,5 @@ Backend/dist/
 __pycache__/
 # Volunteers' face photos for evaluate.py: never commit.
 FaceService/photos/
+# Database backups: personal data.
+/backups/
