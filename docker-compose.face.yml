@@ -1,0 +1,28 @@
+# Provider 2 (PoC): plugs the AI Face service into the main stack, which does not need it.
+# On:  docker compose -f docker-compose.yml -f docker-compose.face.yml up -d --build
+# Off: docker compose -f docker-compose.yml -f docker-compose.face.yml rm -sf face-service, then docker compose up -d
+services:
+  face-service:
+    build: ./FaceService
+    restart: unless-stopped
+    environment:
+      FACE_TEMPLATE_KEY: ${FACE_TEMPLATE_KEY:?set FACE_TEMPLATE_KEY in .env (see .env.example)}
+      FACE_THRESHOLD: ${FACE_THRESHOLD:-0.4}
+      FACE_LIVENESS_THRESHOLD: ${FACE_LIVENESS_THRESHOLD:-0.95}
+    # Stores nothing: no volume, a read-only file system, and swap off so RAM is not written to disk.
+    read_only: true
+    mem_limit: 2g
+    memswap_limit: 2g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Only the API reaches it: no published port, no internet, no PostgreSQL or Redis.
+    networks: [face]
+
+  geofence-api:
+    environment:
+      FACE_SERVICE_URL: http://face-service:8000
+    networks: [default, face]
+
+networks:
+  face:
+    internal: true

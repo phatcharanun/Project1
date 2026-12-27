@@ -3,6 +3,7 @@
 // The database, store and localStorage names are the ones the pre-Next.js app used: changing them loses queued scans.
 import { getStudentId, LOGOUT_PENDING_KEY, postAuth, verifyBiometrics } from './auth.js';
 import { ATTENDANCE_LABELS, describeScan } from './labels.js';
+import { clearConsent, hasConsent } from './privacy.js';
 
 export const ATTENDANCE_RETRY_MS = 60_000;
 const ATTENDANCE_TIMEOUT_MS = 15_000;
@@ -16,7 +17,7 @@ export const REVIEWS_SEEN_KEY = 'cams_reviews_seen_';
 
 let attendanceDb = null;
 let attendanceSync = Promise.resolve();
-let attendanceProblem = null; // null | 'LOGIN' | 'SERVER'
+let attendanceProblem = null; // null | 'LOGIN' | 'SERVER' | 'CONSENT'
 const listeners = new Set();
 
 function openAttendanceDb() {
@@ -37,7 +38,7 @@ function openAttendanceDb() {
 }
 
 // Resolves on transaction complete, so a saved scan is really stored.
-async function withStore(name, mode, run) {
+export async function withStore(name, mode, run) {
     const db = await openAttendanceDb();
     return new Promise((resolve, reject) => {
         const transaction = db.transaction(name, mode);
@@ -68,7 +69,7 @@ async function getDeviceKey() {
     return key;
 }
 
-// The exact text the server checks (Backend/modules/attendance/attendance.js scanMessage): change both together.
+// The exact text the server checks (Backend/src/modules/attendance/attendance.controller.ts scanMessage): change both together.
 export function scanMessage(scan) {
     return ['cams-scan-v2', scan.id, scan.studentId, scan.sessionId, scan.latitude, scan.longitude, scan.scannedAt,
         scan.qrToken ?? ''].join('|');
@@ -94,6 +95,12 @@ async function registerDeviceKey(studentId) {
     }
     key.registeredFor.push(studentId);
     await withStore('keys', 'readwrite', store => store.put(key));
+}
+
+// After an OTP login: offers the key again, since an admin reset may have made the server forget it.
+export async function forgetKeyRegistration() {
+    const key = await getDeviceKey();
+    await withStore('keys', 'readwrite', store => store.put({ ...key, registeredFor: [] }));
 }
 
 async function getStudentScans() {
@@ -151,7 +158,7 @@ function storedReviews(studentId) {
 
 async function loadTeacherReviews() {
     const studentId = getStudentId();
-    if (!navigator.onLine || !studentId || attendanceProblem === 'LOGIN') return;
+    if (!navigator.onLine || !studentId || ['LOGIN', 'CONSENT'].includes(attendanceProblem)) return;
     let reviews;
     try {
         const response = await fetch('/api/attendance/reviews', { signal: AbortSignal.timeout(ATTENDANCE_TIMEOUT_MS) });
@@ -203,13 +210,19 @@ export function syncAttendance() {
 
 async function sendPendingScans() {
     attendanceProblem = null;
+    const studentId = getStudentId();
+    // Nothing is sent until the student accepts the Privacy Notice; checked offline too, so the app asks first.
+    if (studentId && !hasConsent(studentId)) {
+        attendanceProblem = 'CONSENT';
+        return;
+    }
     if (!navigator.onLine) return;
-    if (!getStudentId()) {
+    if (!studentId) {
         await finishLogout();
         return;
     }
 
-    await registerDeviceKey(getStudentId());
+    await registerDeviceKey(studentId);
 
     for (const scan of (await getStudentScans()).filter(item => item.status === 'PENDING')) {
         // Scans queued before Key Storage existed are signed when they are sent.
@@ -254,6 +267,11 @@ async function sendPendingScans() {
             scan.error = result.error;
         } else if (['LOGIN_REQUIRED', 'STUDENT_MISMATCH'].includes(result.error)) {
             attendanceProblem = 'LOGIN';
+            return;
+        } else if (result.error === 'CONSENT_REQUIRED') {
+            // Withdrawn on another device. The scan stays queued until the student accepts again.
+            clearConsent(studentId);
+            attendanceProblem = 'CONSENT';
             return;
         } else {
             // This scan stays queued for the next retry, but must not hold back the scans after it.

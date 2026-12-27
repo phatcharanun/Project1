@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+@layer base {
+    /* Phone browsers' auto dark mode turns the QR grey and unscannable: this page is light only. */
+    :root { color-scheme: only light; }
+    body {
+        @apply bg-gray-50 text-gray-900;
+        font-family: "Sarabun", "Noto Sans Thai", system-ui, sans-serif;
+    }
+}

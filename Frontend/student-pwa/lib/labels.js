@@ -17,13 +17,15 @@ export const ATTENDANCE_REJECTIONS = {
     INVALID_ELAPSED_MS: 'เกินเวลาส่งข้อมูล'
 };
 
-// Thai names for the server's risk factors (Backend/modules/risk/score.js WEIGHTS): change both together.
+// Thai names for the server's risk factors (Backend/src/modules/risk/score.ts WEIGHTS): change both together.
 const RISK_FACTOR_LABELS = {
     GEOFENCE: 'ตำแหน่ง',
     QR: 'QR',
     BIOMETRIC: 'ยืนยันตัวตน',
     DEVICE_KEY: 'อุปกรณ์',
-    TIME: 'เวลา'
+    TIME: 'เวลา',
+    NETWORK: 'เครือข่าย',
+    TRAVEL: 'ตำแหน่งเปลี่ยนเร็ว'
 };
 
 export const REVIEW_TEXT = { PASSED: 'อาจารย์อนุมัติการเช็คชื่อแล้ว', REJECTED: 'อาจารย์ตัดสินว่าการเช็คชื่อไม่ผ่าน' };

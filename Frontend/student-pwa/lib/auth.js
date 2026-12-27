@@ -1,6 +1,7 @@
 // Login with email OTP; FingerprintJS visitorId tells the server whether this is the usual device.
 // WebAuthn API for Biometrics (Fingerprint / FaceID) on the "ยืนยันตัวตน" button and at each check-in.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { clearConsent, markConsent, PRIVACY_VERSION } from './privacy.js';
 
 export const STUDENT_ID_KEY = 'cams_student_id';
 export const LOGOUT_PENDING_KEY = 'cams_logout_pending';
@@ -16,6 +17,7 @@ const AUTH_ERROR_MESSAGES = {
     OTP_INCORRECT: 'OTP ไม่ถูกต้อง',
     OTP_TOO_MANY_ATTEMPTS: 'กรอก OTP ผิดเกินกำหนด กรุณาขอรหัสใหม่',
     INVALID_VISITOR_ID: 'ระบุอุปกรณ์ไม่สำเร็จ กรุณาลองใหม่',
+    CONSENT_REQUIRED: 'ประกาศความเป็นส่วนตัวมีฉบับใหม่ กรุณาปิดแล้วเปิดแอปอีกครั้งเพื่ออ่านและให้ความยินยอม',
     LOGIN_REQUIRED: 'กรุณาเข้าสู่ระบบด้วย OTP ก่อน',
     DEVICE_ALREADY_BOUND: 'รหัสนักศึกษานี้ผูกลายนิ้วมือ/ใบหน้ากับอุปกรณ์อื่นแล้ว',
     DEVICE_NOT_BOUND: 'ยังไม่ได้ผูกลายนิ้วมือ/ใบหน้ากับอุปกรณ์นี้',
@@ -64,13 +66,28 @@ export function parseStudentEmail(value) {
     return match ? match[1] : null;
 }
 
-export const requestOtp = studentId => postAuth('/otp/request', { student_id: studentId });
+export const requestOtp = studentId => postAuth('/otp/request',
+    { student_id: studentId, privacy_version: PRIVACY_VERSION });
 
 // Login: OTP plus this browser's visitorId. No passkey scan.
 export async function verifyOtp(studentId, code) {
-    const result = await postAuth('/otp/verify', { student_id: studentId, code, visitor_id: await getVisitorId() });
+    const result = await postAuth('/otp/verify',
+        { student_id: studentId, code, visitor_id: await getVisitorId(), privacy_version: PRIVACY_VERSION });
+    markConsent(result.student_id);
     localStorage.setItem(STUDENT_ID_KEY, result.student_id);
     return result;
+}
+
+// Consent of a student who is already logged in, when the notice is new or changed.
+export async function giveConsent() {
+    await postAuth('/consent', { privacy_version: PRIVACY_VERSION });
+    markConsent(getStudentId());
+}
+
+// The server also ends the login.
+export async function withdrawConsent() {
+    await postAuth('/consent/withdraw', {});
+    clearConsent(getStudentId());
 }
 
 // ตรวจสอบว่าเครื่อง/เบราว์เซอร์รองรับสแกนนิ้ว/ใบหน้าหรือไม่

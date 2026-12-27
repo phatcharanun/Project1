@@ -19,6 +19,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "tailwindcss": "^4.3.5",
     "workbox-build": "7.4.1"
   }
 }
