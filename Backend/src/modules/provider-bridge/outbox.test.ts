@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAttendanceOutbox } from './outbox.js';
+import { Student360Error } from './client.js';
 import { createStudent360Mock } from './mock.js';
 
 const row = (id) => ({
@@ -45,6 +46,22 @@ test('a Student 360 failure leaves the row unsent for the next run', async () =>
     assert.equal(sent, 0);
     assert.equal(pool.updates.length, 0);
     assert.equal(warnings.length, 1);
+});
+
+test('a record Student 360 refuses does not hold back the next one; a bad token or an outage stops the run', async () => {
+    const run = async (status: number | null) => {
+        const pool = fakePool([row('log-1'), row('log-2')]);
+        const student360: any = { submitAttendance: async (record, key) => {
+            if (key === 'log-1') throw new Student360Error('no', { status });
+            return { transaction_id: 'T-2' };
+        } };
+        const sent = await createAttendanceOutbox({ pool, student360, log: { warn() {} } }).flush();
+        return { sent, updates: pool.updates };
+    };
+    assert.deepEqual(await run(422), { sent: 1, updates: [['log-1'], ['log-2', 'T-2']] });
+    for (const status of [401, 403, 429, 500, null]) {
+        assert.deepEqual(await run(status), { sent: 0, updates: [] }, String(status));
+    }
 });
 
 test('works with the mock, and a resend counts as delivered', async () => {

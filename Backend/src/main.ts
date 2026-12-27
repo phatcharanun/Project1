@@ -27,8 +27,9 @@ const app = await createApp({
     network: createNetworkCheck(env.CAMPUS_CIDRS),
     teacherTokens,
     adminEmails,
-    // Sends PASSED check-ins to Student 360 (API 3); a failed send is retried on the next tick.
-    outboxIntervalMs: 30 * 1000
+    // Sends PASSED check-ins to Student 360 (API 3) within 5 s (SRS); a failed send is retried on the next tick.
+    // Never in mock mode: the mock would mark them sent, and the real Student 360 would never get them.
+    outboxIntervalMs: env.STUDENT360_MODE === 'live' ? 5 * 1000 : undefined
 }, {
     trustProxy: env.TRUST_PROXY ? Number(env.TRUST_PROXY) : undefined,
     logger: ['log', 'warn', 'error']

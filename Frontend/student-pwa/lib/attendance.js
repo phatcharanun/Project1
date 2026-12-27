@@ -97,6 +97,12 @@ async function registerDeviceKey(studentId) {
     await withStore('keys', 'readwrite', store => store.put(key));
 }
 
+// After an OTP login: offers the key again, since an admin reset may have made the server forget it.
+export async function forgetKeyRegistration() {
+    const key = await getDeviceKey();
+    await withStore('keys', 'readwrite', store => store.put({ ...key, registeredFor: [] }));
+}
+
 async function getStudentScans() {
     const studentId = getStudentId();
     const scans = await withScans('readonly', store => store.getAll());

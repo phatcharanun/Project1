@@ -19,8 +19,10 @@ import {
 const OTP_TTL_SECONDS = 300;
 const OTP_MAX_TRIES = 5;
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
-// A whole campus shares one Wi-Fi IP; the 60 s cooldown per student is the main limit.
-const OTP_MAX_PER_IP_PER_HOUR = 200;
+// A whole campus shares one Wi-Fi IP and may log in on the same morning; the two limits per student are the main ones.
+const OTP_MAX_PER_IP_PER_HOUR = 2000;
+// 20 codes x 5 tries: at most 100 guesses a day at one student's 6-digit code, from any number of IPs.
+const OTP_MAX_PER_STUDENT_PER_DAY = 20;
 const CHALLENGE_TTL_SECONDS = 300;
 
 // Student login (/api/auth): Email OTP, the WebAuthn passkey, and the device signing key.
@@ -75,6 +77,12 @@ export class AuthController {
             console.error('Student 360 lookup failed:', (error as Error).message);
             await this.redis.del(cooldownKey);
             throw new ApiError(503, 'STUDENT360_UNAVAILABLE');
+        }
+        // Counted for every student ID, so this limit does not reveal who is an active student either.
+        const dayKey = `otp:day:${studentId}`;
+        await this.redis.set(dayKey, '0', 'EX', 24 * 60 * 60, 'NX');
+        if (await this.redis.incr(dayKey) > OTP_MAX_PER_STUDENT_PER_DAY) {
+            throw new ApiError(429, 'TOO_MANY_REQUESTS');
         }
         // Same reply as a sent OTP, so the reply does not reveal who is an active student.
         if (student?.student_status !== 'ACTIVE') {
@@ -137,7 +145,7 @@ export class AuthController {
         // Saved only now: the OTP proves who accepted, and checkDevice stores the first personal data.
         await this.auth.saveConsent(studentId);
         const device = await this.auth.checkDevice(studentId, visitorId, req.ip);
-        await this.auth.startSession(res, { studentId, ...device });
+        await this.auth.startSession(req, res, { studentId, ...device });
         return {
             student_id: studentId,
             device_verified: device.deviceVerified,
@@ -306,7 +314,12 @@ export class AuthController {
         );
         // Device flags come from FingerprintJS, the same as for an OTP login.
         const deviceFlags = await this.auth.checkDevice(studentId, visitorId, req.ip);
-        await this.auth.startSession(res, { studentId, ...deviceFlags, biometricAt: Date.now() });
+        const session = { studentId, ...deviceFlags, biometricAt: Date.now() };
+        // Every check-in scans a fingerprint: keep the login the phone has, so logins do not pile up in Redis
+        // and a reply lost on bad Wi-Fi does not log the student out.
+        const current = await this.auth.readSession(req);
+        if (current?.studentId === studentId) await this.auth.updateSession(req, { ...current, ...session });
+        else await this.auth.startSession(req, res, session);
         return { verified: true, student_id: studentId };
     }
 

@@ -9,8 +9,8 @@
 | `mock.ts` | ตัวแทน Student 360 ระหว่างรอ API จริง คืนค่ารูปแบบเดียวกับ `client.ts` |
 | `mock-data.json`, `mock-data.ts` | ข้อมูลนักศึกษาและคาบเรียนสมมุติ |
 | `client.test.ts` | ทดสอบรูปแบบ request/response ตาม API.pdf |
-| `outbox.ts` | ส่งผลเช็คชื่อ PASSED ไป API 3 ส่งไม่ได้จะลองใหม่รอบถัดไป |
-| `outbox.service.ts`, `provider-bridge.module.ts` | Nest module ที่รัน outbox ทุก 30 วินาที |
+| `outbox.ts` | ส่งผลเช็คชื่อ PASSED ไป API 3 ต่อไม่ได้จะลองใหม่รอบถัดไป รายการที่ถูกปฏิเสธ (4xx) ลองใหม่ทุก 1 ชั่วโมงและไม่ขวางรายการอื่น |
+| `outbox.service.ts`, `provider-bridge.module.ts` | Nest module ที่รัน outbox ทุก 5 วินาที เฉพาะ `STUDENT360_MODE=live` (โหมด mock ไม่ส่ง รายการจะรอจนเปลี่ยนเป็น live) |
 | `outbox.test.ts` | ทดสอบ outbox |
 | `face.ts`, `face.controller.ts` | Provider 2 (PoC): เรียก `FaceService/` และ route `/api/face` ไม่เกี่ยวกับ Student 360 |
 | `face.test.ts` | ทดสอบ Provider 2 |

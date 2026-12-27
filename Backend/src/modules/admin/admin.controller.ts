@@ -6,6 +6,7 @@ import type { Request } from 'express';
 import { ApiError } from '../../common/api-error.js';
 import { ADMIN_EMAILS, PG_POOL, REDIS, SEND_MAIL } from '../../common/tokens.js';
 import type { Queryable, RedisLike, SendMail } from '../../common/types.js';
+import { AuthService } from '../auth/index.js';
 import { mockCourses, mockStudentNames } from '../provider-bridge/index.js';
 import { loadRiskConfig, SOFT, WEIGHTS } from '../risk/index.js';
 import { AdminEmail, AdminGuard, type AdminRequest } from './admin.guard.js';
@@ -99,6 +100,7 @@ export class AdminLoginController {
 export class AdminController {
     constructor(
         private readonly audit: AuditService,
+        private readonly auth: AuthService,
         @Inject(PG_POOL) private readonly pool: Queryable,
         @Inject(REDIS) private readonly redis: RedisLike
     ) {}
@@ -242,13 +244,14 @@ export class AdminController {
     }
 
     // Revokes the student's device (passkey, device key, fingerprint): the next login binds a new one.
-    // shortcut: the student's current login session stays until it expires or they log out; index sessions by
-    // student in Redis to end them here too. Check-ins signed by the old device key are FLAGGED meanwhile.
+    // Also ends the student's logins: an old phone still logged in could bind itself again before the new one.
     @Post('devices/:studentId/reset')
     @HttpCode(200)
     async resetDevice(@Param('studentId') studentId: string, @Body() body: any, @AdminEmail() admin: string) {
         if (!studentIdPattern.test(studentId)) throw new ApiError(400, 'INVALID_STUDENT_ID');
         const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+        // First: if this fails nothing has changed yet, and the admin can press reset again.
+        await this.auth.endAllSessions(studentId);
         const { rows } = await this.pool.query(
             `UPDATE user_device SET revoked_at = NOW()
              WHERE external_user_id = $1 AND revoked_at IS NULL

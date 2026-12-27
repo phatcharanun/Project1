@@ -27,7 +27,7 @@ const API = `http://127.0.0.1:${PORT}`;
 const ORIGIN = 'http://localhost:3000'; // the API's default WEBAUTHN_ORIGIN and RP_ID
 const RP_ID_HASH = crypto.createHash('sha256').update('localhost').digest();
 const QR_SECRET = crypto.randomBytes(32).toString('hex');
-const OTP_MAX_PER_IP_PER_HOUR = 200; // same as auth.controller.ts
+const OTP_MAX_PER_IP_PER_HOUR = 2000; // same as auth.controller.ts
 const DUPLICATES = 50;
 const db = {
     host: '127.0.0.1', port: 5432,

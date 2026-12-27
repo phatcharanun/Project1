@@ -34,6 +34,7 @@ function createFakeRedis() {
 async function start() {
     const queries: any[] = [];
     const mails: any[] = [];
+    const redis = createFakeRedis();
     const pool = {
         query: async (sql, params) => {
             queries.push({ sql, params });
@@ -46,7 +47,7 @@ async function start() {
         }
     };
     const { base } = await startApp({
-        pool, redis: createFakeRedis() as any, sendMail: async mail => { mails.push(mail); }, config: createAuthConfig({}),
+        pool, redis: redis as any, sendMail: async mail => { mails.push(mail); }, config: createAuthConfig({}),
         qr: createQrTokens('test-qr-secret-that-is-at-least-32-bytes'), adminEmails: parseAdminEmails('Admin@Test.ac.th')
     });
     const call = async (path, { token = undefined as string | undefined, method = 'GET', body = undefined as any } = {}) => {
@@ -62,7 +63,7 @@ async function start() {
         const code = mails.at(-1).text.match(/\d{6}/)[0];
         return (await call('/otp/verify', { method: 'POST', body: { email: 'admin@test.ac.th', code } })).body.token;
     };
-    return { call, login, mails, queries };
+    return { call, login, mails, queries, redis };
 }
 
 test('polygonFrom reads geojson.io output and refuses broken polygons', () => {
@@ -119,12 +120,14 @@ test('geofence: saves a drawn polygon for a known course and logs it', async () 
 });
 
 test('device reset revokes the active device and logs who did it', async () => {
-    const { call, login, queries } = await start();
+    const { call, login, queries, redis } = await start();
+    const before = Date.now();
     const token = await login();
     assert.equal((await call('/devices/abc/reset', { token, method: 'POST' })).status, 400);
     assert.equal((await call('/devices/6610301999/reset', { token, method: 'POST' })).status, 404);
     const reset = await call('/devices/6610301000/reset', { token, method: 'POST', body: { reason: 'เปลี่ยนมือถือ' } });
     assert.deepEqual(reset.body, { student_id: '6610301000', reset: true });
+    assert.ok(Number(redis.store.get('session-reset:6610301000')) >= before, 'the student is logged out everywhere');
     const audit = queries.find(q => q.sql.includes('INSERT INTO audit_log') && q.params[2] === 'DEVICE_RESET');
     assert.deepEqual(audit.params.slice(0, 4), ['admin@test.ac.th', 'admin', 'DEVICE_RESET', '6610301000']);
 });

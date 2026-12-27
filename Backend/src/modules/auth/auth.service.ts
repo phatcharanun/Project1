@@ -16,6 +16,8 @@ export interface StudentSession {
     deviceVerified: boolean;
     isSharedDevice: boolean;
     biometricAt?: number;
+    // When the login was made, set by startSession; missing on logins older than this field.
+    startedAt?: number;
 }
 
 export interface DeviceRow {
@@ -51,18 +53,30 @@ export class AuthService {
         if (!stored) return null;
         const session = JSON.parse(stored);
         // Sessions from the old passkey login carry no device flags: log in again.
-        return typeof session.deviceVerified === 'boolean' ? session : null;
+        if (typeof session.deviceVerified !== 'boolean') return null;
+        // Logged in before an admin reset the student's device (endAllSessions).
+        const endedAt = Number(await this.redis.get(`session-reset:${session.studentId}`));
+        return (session.startedAt ?? 0) < endedAt ? null : session;
     }
 
-    async startSession(res: Response, session: StudentSession) {
+    // A new login; the one this browser had before ends.
+    async startSession(req: Request, res: Response, session: StudentSession) {
         const token = crypto.randomBytes(32).toString('base64url');
-        await this.redis.set(`session:${hashToken(token)}`, JSON.stringify(session), 'EX', SESSION_TTL_SECONDS);
+        await this.redis.set(`session:${hashToken(token)}`, JSON.stringify({ ...session, startedAt: Date.now() }),
+            'EX', SESSION_TTL_SECONDS);
+        const previous = this.sessionKey(req);
+        if (previous) await this.redis.del(previous);
         res.cookie(SESSION_COOKIE, token, { ...this.cookieOptions, maxAge: SESSION_TTL_SECONDS * 1000 });
     }
 
-    // Replaces the stored session in place, keeping its TTL.
+    // Replaces the stored session in place, keeping its TTL. XX: never brings back one that just ended.
     async updateSession(req: Request, session: StudentSession) {
-        await this.redis.set(this.sessionKey(req)!, JSON.stringify(session), 'KEEPTTL');
+        await this.redis.set(this.sessionKey(req)!, JSON.stringify(session), 'KEEPTTL', 'XX');
+    }
+
+    // Ends every login the student has now, on any phone. Kept as long as the oldest of them could live.
+    async endAllSessions(studentId: string) {
+        await this.redis.set(`session-reset:${studentId}`, String(Date.now()), 'EX', SESSION_TTL_SECONDS);
     }
 
     async endSession(req: Request, res: Response) {

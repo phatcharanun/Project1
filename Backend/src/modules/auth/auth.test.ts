@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { afterEach, test } from 'node:test';
+import { isoCBOR } from '@simplewebauthn/server/helpers';
 import { closeApps, startApp as listen } from '../../testing.js';
 import { createStudent360Mock } from '../provider-bridge/index.js';
-import { createAuthConfig, PRIVACY_VERSION } from './index.js';
+import { AuthService, createAuthConfig, PRIVACY_VERSION } from './index.js';
 
 // In-memory stand-in for the ioredis commands auth.js uses (TTL ignored).
 function createFakeRedis() {
@@ -43,6 +44,23 @@ function createFakePool(devices) {
                 row.signing_key ??= key;
                 return { rowCount: 1, rows: [{ signing_key: row.signing_key }] };
             }
+            if (sql.includes('INSERT INTO user_device') && sql.includes('credential_id')) {
+                const [studentId, credentialId, publicKey, signCount, transports] = params;
+                if (devices.some(d => d.credential_id === credentialId && d.external_user_id !== studentId)) {
+                    throw Object.assign(new Error('duplicate key'), { code: '23505' });
+                }
+                let row = devices.find(d => d.external_user_id === studentId);
+                if (row?.credential_id) return { rowCount: 0, rows: [] };
+                if (!row) devices.push(row = { external_user_id: studentId });
+                // pg returns BIGINT as a string.
+                Object.assign(row, { credential_id: credentialId, public_key: publicKey, sign_count: String(signCount), transports });
+                return { rowCount: 1, rows: [] };
+            }
+            if (sql.includes('UPDATE user_device SET sign_count')) {
+                const row = devices.find(d => d.credential_id === params[2]);
+                if (row) row.sign_count = String(params[0]);
+                return { rowCount: row ? 1 : 0, rows: [] };
+            }
             if (sql.includes('INSERT INTO user_device')) {
                 const [studentId, visitorId] = params;
                 let row = devices.find(d => d.external_user_id === studentId);
@@ -68,7 +86,7 @@ async function startApp({ devices = [] as any[], student360 = createStudent360Mo
     const mails: any[] = [];
     const pool = createFakePool(devices);
     const redis = createFakeRedis();
-    const { base } = await listen({
+    const { app, base } = await listen({
         pool,
         redis,
         sendMail: async mail => { mails.push(mail); },
@@ -98,7 +116,7 @@ async function startApp({ devices = [] as any[], student360 = createStudent360Mo
         });
         return { status: response.status, body: await response.json() };
     };
-    return { post, get, mails, redis, pool, login };
+    return { app, post, get, mails, redis, pool, login };
 }
 
 const codeFrom = mail => mail.text.match(/\d{6}/)[0];
@@ -133,7 +151,9 @@ test('correct OTP logs in once and binds the first device as primary', async () 
     assert.match(ok.cookie, /cams_session=.+HttpOnly/);
     assert.deepEqual(pool.devices, [{ external_user_id: '6610301000', device_fingerprint: phoneA }]);
     const session = [...redis.store].find(([key]) => key.startsWith('session:'))![1];
-    assert.deepEqual(JSON.parse(session), { studentId: '6610301000', deviceVerified: true, isSharedDevice: false });
+    const { startedAt, ...login } = JSON.parse(session);
+    assert.ok(Date.now() - startedAt < 60_000);
+    assert.deepEqual(login, { studentId: '6610301000', deviceVerified: true, isSharedDevice: false });
 
     const reused = await post('/otp/verify', { student_id: '6610301000', code: codeFrom(mails[0]) });
     assert.equal(reused.body.error, 'OTP_EXPIRED');
@@ -239,6 +259,210 @@ test("asking for login options again does not cancel the student's own challenge
     const otherStudent = await post('/webauthn/login/verify', { student_id: '6610301002', response: signed(mine) });
     assert.equal(otherStudent.body.error, 'CHALLENGE_EXPIRED');
     assert.equal(redis.store.get(`auth:${mine}`), undefined, 'a challenge is used once, even by the wrong student');
+});
+
+// A software authenticator: a real P-256 passkey that answers like the browser does. The options break one
+// part of the answer at a time, so each check on the server can be seen to refuse it.
+function createPasskey() {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const { x, y } = publicKey.export({ format: 'jwk' });
+    const id = crypto.randomBytes(16);
+    const sha256 = (data: string | Buffer) => crypto.createHash('sha256').update(data).digest();
+    const answer = (type, { challenge, origin = 'http://localhost:3000', rpID = 'localhost', verified = true, counter = 0 }, attested?: Buffer) => {
+        const count = Buffer.alloc(4);
+        count.writeUInt32BE(counter);
+        const flags = 0x01 | (verified ? 0x04 : 0) | (attested ? 0x40 : 0); // user present, user verified, key included
+        return {
+            clientDataJSON: Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false })),
+            authData: Buffer.concat([sha256(rpID), Buffer.from([flags]), count, attested ?? Buffer.alloc(0)])
+        };
+    };
+    const reply = response => ({
+        id: id.toString('base64url'), rawId: id.toString('base64url'), type: 'public-key', clientExtensionResults: {}, response
+    });
+    return {
+        id: id.toString('base64url'),
+        create(options) {
+            const cose = isoCBOR.encode(new Map<number, any>([
+                [1, 2], [3, -7], [-1, 1],
+                [-2, new Uint8Array(Buffer.from(x!, 'base64url'))], [-3, new Uint8Array(Buffer.from(y!, 'base64url'))]
+            ]));
+            const { clientDataJSON, authData } = answer('webauthn.create', options,
+                Buffer.concat([Buffer.alloc(16), Buffer.from([0, id.length]), id, cose]));
+            const attestation = isoCBOR.encode(new Map<string, any>([
+                ['fmt', 'none'], ['attStmt', new Map()], ['authData', new Uint8Array(authData)]
+            ]));
+            return reply({
+                clientDataJSON: clientDataJSON.toString('base64url'),
+                attestationObject: Buffer.from(attestation).toString('base64url'),
+                transports: ['internal']
+            });
+        },
+        get(options) {
+            const { clientDataJSON, authData } = answer('webauthn.get', options);
+            return reply({
+                clientDataJSON: clientDataJSON.toString('base64url'),
+                authenticatorData: authData.toString('base64url'),
+                signature: crypto.sign('sha256', Buffer.concat([authData, sha256(clientDataJSON)]), privateKey).toString('base64url')
+            });
+        }
+    };
+}
+
+const sessionsOf = redis => [...redis.store].filter(([key]) => key.startsWith('session:')).map(([, value]) => JSON.parse(value));
+
+// An app with 6610301000 logged in by OTP, plus shortcuts for the two WebAuthn round trips.
+async function startPasskeyApp() {
+    const app = await startApp();
+    const { post, login } = app;
+    const { cookie } = await login('6610301000', phoneA);
+    const registerChallenge = async (session = cookie) =>
+        (await post('/webauthn/register/options', {}, session)).body.challenge;
+    const register = (response, session = cookie) => post('/webauthn/register/verify', { response }, session);
+    const scanChallenge = async () =>
+        (await post('/webauthn/login/options', { student_id: '6610301000' })).body.challenge;
+    const scan = response => post('/webauthn/login/verify', { student_id: '6610301000', response, visitor_id: phoneA });
+    return { ...app, cookie, registerChallenge, register, scanChallenge, scan };
+}
+
+test('a passkey is registered once, and its scans log in and count as a fresh biometric check', async () => {
+    const { pool, redis, registerChallenge, register, scanChallenge, scan, get } = await startPasskeyApp();
+    const passkey = createPasskey();
+    const before = Date.now();
+
+    const registered = await register(passkey.create({ challenge: await registerChallenge() }));
+    assert.equal(registered.status, 201);
+    assert.deepEqual(registered.body, { verified: true, student_id: '6610301000' });
+    assert.equal(pool.devices.length, 1, 'added to the row of the OTP login');
+    assert.equal(pool.devices[0].credential_id, passkey.id);
+    assert.equal(pool.devices[0].device_fingerprint, phoneA);
+    assert.deepEqual(pool.devices[0].transports, ['internal']);
+    const [session] = sessionsOf(redis);
+    assert.ok(session.biometricAt >= before, 'registering is a biometric check too');
+    assert.equal(session.deviceVerified, true, 'the rest of the login is kept');
+
+    redis.store.clear(); // the login expired: a scan alone logs in again
+    const answer = passkey.get({ challenge: await scanChallenge(), counter: 1 });
+    const scanned = await scan(answer);
+    assert.equal(scanned.status, 200);
+    assert.deepEqual(scanned.body, { verified: true, student_id: '6610301000' });
+    assert.equal((await get('/me', scanned.cookie.split(';')[0])).body.student_id, '6610301000');
+    assert.ok(sessionsOf(redis)[0].biometricAt >= before);
+    assert.equal(pool.devices[0].sign_count, '1');
+
+    assert.equal((await scan(answer)).body.error, 'CHALLENGE_EXPIRED', 'the same answer does not work twice');
+});
+
+test('one browser has one login, however often it scans or logs in', async () => {
+    const { post, redis, registerChallenge, register, scanChallenge, cookie, get, mails } = await startPasskeyApp();
+    const passkey = createPasskey();
+    const session = cookie.split(';')[0];
+    await register(passkey.create({ challenge: await registerChallenge() }));
+    for (const counter of [1, 2]) {
+        const response = passkey.get({ challenge: await scanChallenge(), counter });
+        const scanned = await post('/webauthn/login/verify', { student_id: '6610301000', response, visitor_id: phoneA }, session);
+        assert.equal(scanned.status, 200);
+        assert.equal(scanned.cookie, '', 'the phone keeps its login');
+    }
+    assert.equal(sessionsOf(redis).length, 1);
+
+    await redis.del('otp:cool:6610301000');
+    await post('/otp/request', { student_id: '6610301000' });
+    const again = await post('/otp/verify', { student_id: '6610301000', code: codeFrom(mails.at(-1)), visitor_id: phoneA }, session);
+    assert.equal(again.status, 200);
+    assert.equal(sessionsOf(redis).length, 1, 'an OTP login replaces the old one');
+    assert.equal((await get('/me', session)).status, 401);
+});
+
+test('one student gets at most 20 OTP mails a day, whatever the cooldown; others are not affected', async () => {
+    const { post, redis, mails } = await startApp();
+    const request = async (student_id: string) => {
+        await redis.del(`otp:cool:${student_id}`);
+        return post('/otp/request', { student_id });
+    };
+    for (let i = 0; i < 20; i++) assert.equal((await request('6610301000')).status, 202);
+    const refused = await request('6610301000');
+    assert.equal(refused.status, 429);
+    assert.equal(refused.body.error, 'TOO_MANY_REQUESTS');
+    assert.equal(mails.length, 20);
+    assert.equal((await request('6610301001')).status, 202);
+});
+
+test('after a device reset an old phone cannot bind itself again, and a new login can', async () => {
+    const { app, post, login, get, cookie } = await startPasskeyApp();
+    await app.get(AuthService).endAllSessions('6610301000');
+    await new Promise(resolve => setTimeout(resolve, 2)); // the new login must not share the reset's millisecond
+    assert.equal((await get('/me', cookie)).status, 401);
+    assert.equal((await post('/webauthn/register/options', {}, cookie)).body.error, 'LOGIN_REQUIRED');
+    const fresh = await login('6610301000', phoneB);
+    assert.equal((await post('/webauthn/register/options', {}, fresh.cookie)).status, 200);
+});
+
+test('a passkey answer that fails one WebAuthn check is not registered', async () => {
+    const { pool, redis, registerChallenge, register } = await startPasskeyApp();
+    const passkey = createPasskey();
+    assert.equal((await register(passkey.create({ challenge: 'AAAA' }))).body.error, 'CHALLENGE_EXPIRED', 'no options asked');
+    for (const broken of [
+        { origin: 'https://evil.example' }, { rpID: 'evil.example' }, { verified: false }, { challenge: 'AAAA' }
+    ]) {
+        const challenge = await registerChallenge();
+        const refused = await register(passkey.create({ challenge, ...broken }));
+        assert.equal(refused.status, 400, JSON.stringify(broken));
+        assert.equal(refused.body.error, 'WEBAUTHN_VERIFICATION_FAILED');
+        const retried = await register(passkey.create({ challenge }));
+        assert.equal(retried.body.error, 'CHALLENGE_EXPIRED', 'one try per challenge');
+    }
+    assert.equal(pool.devices[0].credential_id, undefined);
+    assert.equal(sessionsOf(redis)[0].biometricAt, undefined);
+});
+
+test('a passkey never replaces another one, and serves one student', async () => {
+    const { pool, login, registerChallenge, register } = await startPasskeyApp();
+    const passkey = createPasskey();
+    const other = (await login('6610301001', phoneB)).cookie;
+    const [mine, theirs] = [await registerChallenge(), await registerChallenge(other)];
+    assert.equal((await register(passkey.create({ challenge: mine }))).status, 201);
+
+    const shared = await register(passkey.create({ challenge: theirs }), other);
+    assert.equal(shared.status, 409);
+    assert.equal(shared.body.error, 'DEVICE_ALREADY_BOUND');
+
+    // Two phones asked for options before either one registered: the second to finish is refused.
+    const late = await registerChallenge(other);
+    pool.devices[1].credential_id = 'bound-meanwhile';
+    const raced = await register(createPasskey().create({ challenge: late }), other);
+    assert.equal(raced.status, 409);
+    assert.equal(raced.body.error, 'DEVICE_ALREADY_BOUND');
+    assert.equal(pool.devices[1].credential_id, 'bound-meanwhile');
+});
+
+test('a scan that fails one WebAuthn check does not log in', async () => {
+    const { pool, redis, registerChallenge, register, scanChallenge, scan } = await startPasskeyApp();
+    const passkey = createPasskey();
+    await register(passkey.create({ challenge: await registerChallenge(), counter: 5 }));
+    redis.store.clear();
+
+    for (const broken of [
+        { origin: 'https://evil.example' }, { rpID: 'evil.example' }, { verified: false },
+        { counter: 5 } // not above the stored count: a copied passkey
+    ]) {
+        const refused = await scan(passkey.get({ challenge: await scanChallenge(), counter: 6, ...broken }));
+        assert.equal(refused.status, 401, JSON.stringify(broken));
+        assert.equal(refused.body.error, 'WEBAUTHN_VERIFICATION_FAILED');
+        assert.equal(refused.cookie, '');
+    }
+
+    const thief = createPasskey();
+    const stolen = thief.get({ challenge: await scanChallenge(), counter: 6 });
+    assert.equal((await scan(stolen)).body.error, 'DEVICE_NOT_BOUND');
+    const forged = { ...thief.get({ challenge: await scanChallenge(), counter: 6 }), id: passkey.id, rawId: passkey.id };
+    assert.equal((await scan(forged)).body.error, 'WEBAUTHN_VERIFICATION_FAILED', 'signed by another key');
+
+    pool.consents.clear();
+    const unconsented = await scan(passkey.get({ challenge: await scanChallenge(), counter: 6 }));
+    assert.equal(unconsented.body.error, 'CONSENT_REQUIRED');
+    assert.deepEqual(sessionsOf(redis), []);
+    assert.equal(pool.devices[0].sign_count, '5');
 });
 
 test('consent: needed before an OTP, saved at login, and withdrawing it logs out', async () => {

@@ -10,7 +10,7 @@ import {
     withdrawConsent
 } from '@/lib/auth';
 import {
-    ATTENDANCE_RETRY_MS, attendanceProblemNow, countPendingScans, recordAttendance, REVIEWS_SEEN_KEY,
+    ATTENDANCE_RETRY_MS, attendanceProblemNow, countPendingScans, forgetKeyRegistration, recordAttendance, REVIEWS_SEEN_KEY,
     subscribeAttendance, syncAttendance
 } from '@/lib/attendance';
 import { deleteFaceTemplate, isFaceEnabled } from '@/lib/face';
@@ -182,7 +182,9 @@ export default function StudentApp() {
         setLoggedIn(true);
         setLogin(current => ({ key: current.key + 1, email: '' }));
         localStorage.removeItem(LOGOUT_PENDING_KEY);
-        syncAttendance();
+        forgetKeyRegistration()
+            .catch(error => console.warn('[Attendance] Device key not read:', error))
+            .then(syncAttendance);
     }
 
     async function logout() {
