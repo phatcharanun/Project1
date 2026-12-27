@@ -67,7 +67,18 @@ export default function LoginScreen({ initialEmail = '', onLoggedIn }) {
 
             <form id="login-email-step" className={FORM} onSubmit={handleEmail} noValidate hidden={step !== 'email'}>
                 <h1 id="login-title" className={TITLE}>Create an account</h1>
-                <p className={TEXT}>Enter your email to sign up for this app</p>
+                {/* shortcut: only says it is not open yet; start the Microsoft login here once the institute registers the Entra ID app. */}
+                <button id="btn-login-microsoft" type="button"
+                    onClick={() => setStatus('ยังไม่เปิดให้เข้าสู่ระบบด้วย Microsoft กรุณาใช้อีเมลสถาบัน')}
+                    className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-6 rounded-lg border border-[#b5b8c0] bg-white px-[18px] text-[1.1rem] text-[#5e5e5e] hover:bg-[#f5f6f5]">
+                    <svg className="size-[26px] shrink-0" viewBox="0 0 21 21" aria-hidden="true">
+                        <path fill="#f25022" d="M0 0h10v10H0z" /><path fill="#7fba00" d="M11 0h10v10H11z" />
+                        <path fill="#00a4ef" d="M0 11h10v10H0z" /><path fill="#ffb900" d="M11 11h10v10H11z" />
+                    </svg>
+                    Sign in with Microsoft
+                </button>
+                <div className="my-3 flex items-center gap-4 text-[0.9rem] text-muted before:h-px before:flex-1 before:bg-[#e4e6e5] after:h-px after:flex-1 after:bg-[#e4e6e5]">or</div>
+                <p className="text-[0.9rem]">Enter your email to sign up for this app</p>
                 <label className="sr-only" htmlFor="login-email">อีเมลสถาบัน</label>
                 <input id="login-email" className={INPUT} type="email" inputMode="email" autoComplete="username"
                     placeholder="namemail@cdti.ac.th" required value={email} onChange={e => setEmail(e.target.value)} />
